@@ -1157,8 +1157,12 @@
             <input type="text" id="inputPersonName" class="form-input" placeholder="예: 김민수" maxlength="30" />
           </div>
           <div class="form-group">
-            <label class="form-label" for="inputPersonGroup">소속 / 학번 / 반 (선택)</label>
-            <input type="text" id="inputPersonGroup" class="form-input" placeholder="예: 1반 · 개발팀 · 202601" maxlength="30" />
+            <label class="form-label" for="inputPersonDepartment">부서</label>
+            <input type="text" id="inputPersonDepartment" class="form-input" placeholder="예: 개발팀 · 영업부" maxlength="30" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputPersonCarNumber">자동차번호</label>
+            <input type="text" id="inputPersonCarNumber" class="form-input" placeholder="예: 12가 3456" maxlength="20" />
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
             <button class="btn btn-primary" id="btnOpenRegCamera">📷 카메라 촬영 등록</button>
@@ -1447,7 +1451,8 @@
         // People tab
         peopleCountBadge: $('peopleCountBadge'),
         inputPersonName: $('inputPersonName'),
-        inputPersonGroup: $('inputPersonGroup'),
+        inputPersonDepartment: $('inputPersonDepartment'),
+        inputPersonCarNumber: $('inputPersonCarNumber'),
         btnOpenRegCamera: $('btnOpenRegCamera'),
         btnUploadPhotoTrigger: $('btnUploadPhotoTrigger'),
         inputPhotoFile: $('inputPhotoFile'),
@@ -1524,6 +1529,23 @@
         }, duration);
       }
 
+      function getPersonDepartment(person) {
+        return String(person?.department ?? person?.group ?? '').trim();
+      }
+
+      function getPersonCarNumber(person) {
+        return String(person?.carNumber ?? '').trim();
+      }
+
+      function formatPersonMeta(person) {
+        const parts = [];
+        const dept = getPersonDepartment(person);
+        const car = getPersonCarNumber(person);
+        if (dept) parts.push(dept);
+        if (car) parts.push(`🚗 ${car}`);
+        return parts.join(' · ');
+      }
+
       let checkinBannerTimer = null;
       function showCheckinBanner(person, status, timeStr, confidence, already = false) {
         els.checkinBanner.classList.remove('late', 'already');
@@ -1542,9 +1564,10 @@
 
         els.checkinAvatar.src = person.avatar || '';
         els.checkinName.textContent = person.name;
-        const groupText = person.group ? `${person.group} · ` : '';
+        const metaInfo = formatPersonMeta(person);
+        const metaPrefix = metaInfo ? `${metaInfo} · ` : '';
         const confText = confidence != null ? ` · 일치도 ${confidence}%` : '';
-        els.checkinMeta.textContent = `${groupText}${timeStr}${confText}`;
+        els.checkinMeta.textContent = `${metaPrefix}${timeStr}${confText}`;
 
         els.checkinBanner.classList.add('show');
         clearTimeout(checkinBannerTimer);
@@ -2280,18 +2303,21 @@
           }
         } else {
           const name = els.inputPersonName.value.trim();
-          const group = els.inputPersonGroup.value.trim();
+          const department = els.inputPersonDepartment.value.trim();
+          const carNumber = els.inputPersonCarNumber.value.trim();
           state.people.push({
             id: generateId(),
             name,
-            group,
+            department,
+            carNumber,
             avatar: bestAvatar,
             descriptors,
             createdAt: new Date().toISOString(),
           });
           savePeople();
           els.inputPersonName.value = '';
-          els.inputPersonGroup.value = '';
+          els.inputPersonDepartment.value = '';
+          els.inputPersonCarNumber.value = '';
           showToast(`${name}님이 출석부에 등록되었습니다!`);
         }
 
@@ -2351,14 +2377,16 @@
           state.people.push({
             id: generateId(),
             name,
-            group: els.inputPersonGroup.value.trim(),
+            department: els.inputPersonDepartment.value.trim(),
+            carNumber: els.inputPersonCarNumber.value.trim(),
             avatar,
             descriptors: [rounded],
             createdAt: new Date().toISOString(),
           });
           savePeople();
           els.inputPersonName.value = '';
-          els.inputPersonGroup.value = '';
+          els.inputPersonDepartment.value = '';
+          els.inputPersonCarNumber.value = '';
           renderAllViews();
           showToast(`${name}님이 사진으로 등록되었습니다!`);
         } catch (err) {
@@ -2436,6 +2464,7 @@
           const badgeClass = rec.status === 'late' ? 'badge-late' : 'badge-present';
           const badgeText = rec.status === 'late' ? '지각' : '출석';
           const methodText = rec.method === 'manual' ? '수동 입력' : `안면인식 ${rec.confidence ?? '-'}%`;
+          const metaInfo = formatPersonMeta(person);
           return `
             <div class="log-item">
               ${renderAvatarHtml(person)}
@@ -2444,7 +2473,7 @@
                   <span>${escapeHtml(person.name)}</span>
                   <span class="badge ${badgeClass}">${badgeText}</span>
                 </div>
-                <div class="item-sub">${person.group ? escapeHtml(person.group) + ' · ' : ''}${rec.time} · ${methodText}</div>
+                <div class="item-sub">${metaInfo ? escapeHtml(metaInfo) + ' · ' : ''}${rec.time} · ${methodText}</div>
               </div>
             </div>
           `;
@@ -2489,12 +2518,13 @@
           const timeInfo = rec?.time
             ? `${rec.time}${rec.method === 'manual' ? ' (수동)' : ` (${rec.confidence ?? '-'}%)`}`
             : '미출석';
+          const metaInfo = formatPersonMeta(person);
           return `
             <div class="log-item">
               ${renderAvatarHtml(person)}
               <div class="item-body">
                 <div class="item-title">${escapeHtml(person.name)}</div>
-                <div class="item-sub">${person.group ? escapeHtml(person.group) + ' · ' : ''}${timeInfo}</div>
+                <div class="item-sub">${metaInfo ? escapeHtml(metaInfo) + ' · ' : ''}${timeInfo}</div>
               </div>
               <div class="status-actions">
                 <button class="mini-btn ${status === 'present' ? 'active-present' : ''}" data-action="set-status" data-id="${person.id}" data-status="present">출석</button>
@@ -2515,6 +2545,7 @@
 
         els.peopleList.innerHTML = state.people.map((p) => {
           const sampleCount = p.descriptors?.length || 0;
+          const metaInfo = formatPersonMeta(p);
           return `
             <div class="log-item">
               ${renderAvatarHtml(p)}
@@ -2523,7 +2554,7 @@
                   <span>${escapeHtml(p.name)}</span>
                   <span class="badge badge-info">샘플 ${sampleCount}개</span>
                 </div>
-                <div class="item-sub">${p.group ? escapeHtml(p.group) : '소속 없음'}</div>
+                <div class="item-sub">${metaInfo ? escapeHtml(metaInfo) : '부서 · 차량번호 미입력'}</div>
               </div>
               <div class="status-actions">
                 <button class="mini-btn" data-action="add-sample" data-id="${p.id}" title="인식률 향상을 위해 얼굴 샘플 추가">+ 촬영</button>
@@ -2566,14 +2597,15 @@
         const dayMap = state.records[dateKey] || {};
         const statusKr = { present: '출석', late: '지각', absent: '미출석' };
 
-        const lines = [['날짜', '이름', '소속/학번', '상태', '출석시각', '인식방식', '일치도(%)']];
+        const lines = [['날짜', '이름', '부서', '자동차번호', '상태', '출석시각', '인식방식', '일치도(%)']];
         state.people.forEach((p) => {
           const rec = dayMap[p.id];
           const status = rec?.status || 'absent';
           lines.push([
             dateKey,
             p.name,
-            p.group || '',
+            getPersonDepartment(p),
+            getPersonCarNumber(p),
             statusKr[status] || status,
             rec?.time || '',
             rec ? (rec.method === 'manual' ? '수동' : '안면인식') : '',
