@@ -1,0 +1,2855 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>안면인식 스마트 출석부</title>
+
+  <!-- Pretendard Font (Korean UI) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <!-- @vladmandic/face-api (Browser Face Recognition) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1/dist/face-api.js"></script>
+
+  <style>
+    :root {
+      --bg-app: #f1f5f9;
+      --bg-surface: #ffffff;
+      --bg-dark: #0f172a;
+      --bg-dark-elevated: #1e293b;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --success: #10b981;
+      --success-soft: #ecfdf5;
+      --warning: #f59e0b;
+      --warning-soft: #fffbeb;
+      --danger: #ef4444;
+      --danger-soft: #fef2f2;
+      --text-main: #0f172a;
+      --text-sub: #475569;
+      --text-muted: #94a3b8;
+      --border: #e2e8f0;
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.1);
+      --nav-height: 68px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-app);
+      color: var(--text-main);
+      font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      overscroll-behavior: none;
+    }
+
+    /* App Container (Mobile-first centered shell on desktop) */
+    .app-shell {
+      max-width: 520px;
+      min-height: 100dvh;
+      margin: 0 auto;
+      background: var(--bg-app);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      box-shadow: 0 0 40px rgba(15, 23, 42, 0.08);
+    }
+
+    /* Header */
+    .app-header {
+      background: var(--bg-dark);
+      color: #fff;
+      padding: calc(14px + var(--safe-top)) 18px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #3b82f6, #06b6d4);
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      box-shadow: 0 4px 12px rgba(59, 130, 246, 0.4);
+    }
+
+    .brand-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .brand-date {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .model-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .model-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warning);
+      animation: pulse 1.4s infinite;
+    }
+
+    .model-badge.ready .model-dot {
+      background: var(--success);
+      animation: none;
+    }
+
+    .model-badge.error .model-dot {
+      background: var(--danger);
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    /* Main Content Area */
+    .app-main {
+      flex: 1;
+      padding: 14px 14px calc(var(--nav-height) + var(--safe-bottom) + 18px);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .tab-panel {
+      display: none;
+      flex-direction: column;
+      gap: 14px;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .tab-panel.active {
+      display: flex;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Alert Banner */
+    .alert-banner {
+      background: #fef3c7;
+      border: 1px solid #fcd34d;
+      color: #92400e;
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      display: none;
+    }
+
+    .alert-banner.visible {
+      display: block;
+    }
+
+    .alert-banner strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 13.5px;
+    }
+
+    /* Quick Stats Strip */
+    .stats-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-pill {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      text-align: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .stat-pill .num {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .stat-pill .lbl {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      margin-top: 2px;
+      font-weight: 500;
+    }
+
+    .stat-pill.present .num { color: var(--success); }
+    .stat-pill.late .num { color: var(--warning); }
+    .stat-pill.absent .num { color: var(--text-muted); }
+
+    /* Camera Stage */
+    .camera-card {
+      background: var(--bg-dark);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      position: relative;
+      box-shadow: var(--shadow-md);
+      aspect-ratio: 3 / 4;
+      max-height: 62dvh;
+      width: 100%;
+    }
+
+    .camera-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      background: #020617;
+    }
+
+    .camera-video.mirrored {
+      transform: scaleX(-1);
+    }
+
+    .camera-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Subtle Face Alignment Guide */
+    .face-guide {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .face-oval {
+      width: 56%;
+      max-width: 240px;
+      aspect-ratio: 3 / 3.8;
+      border-radius: 50%;
+      border: 2px dashed rgba(255, 255, 255, 0.35);
+      box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.22);
+      transition: border-color 0.25s, transform 0.25s;
+    }
+
+    .face-oval.detecting {
+      border-color: rgba(59, 130, 246, 0.85);
+      border-style: solid;
+    }
+
+    .face-oval.matched {
+      border-color: rgba(16, 185, 129, 0.95);
+      border-style: solid;
+      transform: scale(1.02);
+    }
+
+    /* Camera Top Overlay Bar */
+    .camera-top-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 5;
+    }
+
+    .scan-status-pill {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      max-width: 75%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .cam-icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 23, 42, 0.68);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 16px;
+      transition: transform 0.15s, background 0.15s;
+    }
+
+    .cam-icon-btn:active {
+      transform: scale(0.92);
+    }
+
+    /* Camera Placeholder / Idle Overlay */
+    .camera-placeholder {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: #e2e8f0;
+      z-index: 6;
+      gap: 12px;
+    }
+
+    .camera-placeholder.hidden {
+      display: none;
+    }
+
+    .placeholder-icon {
+      width: 64px;
+      height: 64px;
+      border-radius: 20px;
+      background: rgba(59, 130, 246, 0.18);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      display: grid;
+      place-items: center;
+      font-size: 30px;
+    }
+
+    .camera-placeholder h3 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .camera-placeholder p {
+      margin: 0;
+      font-size: 13px;
+      color: #94a3b8;
+      line-height: 1.5;
+      max-width: 280px;
+    }
+
+    /* Check-in Success Toast inside Camera */
+    .checkin-banner {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 14px;
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(16, 185, 129, 0.5);
+      border-radius: 16px;
+      padding: 11px 13px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      color: #fff;
+      z-index: 8;
+      transform: translateY(130%);
+      opacity: 0;
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .checkin-banner.show {
+      transform: translateY(0);
+      opacity: 1;
+    }
+
+    .checkin-banner.late {
+      border-color: rgba(245, 158, 11, 0.6);
+    }
+
+    .checkin-banner.already {
+      border-color: rgba(59, 130, 246, 0.55);
+    }
+
+    .checkin-avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+      border: 2px solid var(--success);
+      flex-shrink: 0;
+      background: #334155;
+    }
+
+    .checkin-banner.late .checkin-avatar { border-color: var(--warning); }
+    .checkin-banner.already .checkin-avatar { border-color: #60a5fa; }
+
+    .checkin-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .checkin-name {
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .checkin-meta {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-top: 2px;
+    }
+
+    /* Controls Bar under Camera */
+    .camera-controls {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 46px;
+      padding: 0 16px;
+      border-radius: var(--radius-md);
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.12s, background 0.15s, opacity 0.15s;
+    }
+
+    .btn:active { transform: scale(0.98); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+    }
+
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+    .btn-danger {
+      background: var(--danger);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+    }
+
+    .btn-soft {
+      background: var(--primary-soft);
+      color: var(--primary);
+    }
+
+    .btn-sm {
+      min-height: 36px;
+      padding: 0 12px;
+      font-size: 13px;
+      border-radius: var(--radius-sm);
+    }
+
+    /* Cards & Sections */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 15px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 15px;
+      font-weight: 700;
+      margin: 0;
+      letter-spacing: -0.01em;
+    }
+
+    /* Recent Check-ins List */
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .log-item {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 11px;
+      border-radius: 12px;
+      background: #f8fafc;
+      border: 1px solid #f1f5f9;
+    }
+
+    .avatar {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      object-fit: cover;
+      background: #e2e8f0;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      color: #475569;
+      font-size: 15px;
+    }
+
+    .item-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-title {
+      font-size: 14.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .item-sub {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    .badge-present { background: var(--success-soft); color: #047857; }
+    .badge-late { background: var(--warning-soft); color: #b45309; }
+    .badge-absent { background: #f1f5f9; color: #64748b; }
+    .badge-info { background: var(--primary-soft); color: var(--primary); }
+
+    /* Attendance Date & Filters */
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .date-input {
+      flex: 1;
+      min-height: 42px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--bg-surface);
+      color: var(--text-main);
+    }
+
+    .filter-chips {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-sub);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+
+    .chip.active {
+      background: var(--bg-dark);
+      color: #fff;
+      border-color: var(--bg-dark);
+    }
+
+    /* Manual Status Buttons inside Attendance Row */
+    .status-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn {
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-sub);
+      cursor: pointer;
+      font-family: inherit;
+    }
+
+    .mini-btn.active-present {
+      background: var(--success);
+      border-color: var(--success);
+      color: #fff;
+    }
+
+    .mini-btn.active-late {
+      background: var(--warning);
+      border-color: var(--warning);
+      color: #fff;
+    }
+
+    .mini-btn.active-absent {
+      background: #64748b;
+      border-color: #64748b;
+      color: #fff;
+    }
+
+    /* Form Controls */
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .form-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-sub);
+    }
+
+    .form-input {
+      min-height: 44px;
+      padding: 0 13px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 15px;
+      color: var(--text-main);
+      background: #fff;
+      outline: none;
+    }
+
+    .form-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* Registration Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 60;
+      padding: 0;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-sheet {
+      width: 100%;
+      max-width: 520px;
+      max-height: 92dvh;
+      overflow-y: auto;
+      background: var(--bg-surface);
+      border-radius: 24px 24px 0 0;
+      padding: 18px 18px calc(22px + var(--safe-bottom));
+      animation: slideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes slideUp {
+      from { transform: translateY(40px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .modal-title {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 0;
+    }
+
+    .close-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: none;
+      background: #f1f5f9;
+      color: var(--text-sub);
+      font-size: 18px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .reg-preview-wrap {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #0f172a;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      margin-bottom: 12px;
+    }
+
+    .reg-guide-msg {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      background: rgba(15, 23, 42, 0.78);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 9px 12px;
+      border-radius: 12px;
+      text-align: center;
+    }
+
+    .sample-dots {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .sample-dot {
+      width: 28px;
+      height: 8px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      transition: background 0.25s;
+    }
+
+    .sample-dot.done {
+      background: var(--success);
+    }
+
+    /* Settings Rows */
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+
+    .setting-row:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .setting-info h4 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 600;
+    }
+
+    .setting-info p {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--text-sub);
+      line-height: 1.4;
+    }
+
+    /* Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 48px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #cbd5e1;
+      transition: 0.2s;
+      border-radius: 999px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 22px;
+      width: 22px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      transition: 0.2s;
+      border-radius: 50%;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.18);
+    }
+
+    .switch input:checked + .slider {
+      background: var(--primary);
+    }
+
+    .switch input:checked + .slider:before {
+      transform: translateX(20px);
+    }
+
+    /* Empty State */
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--text-muted);
+      font-size: 13.5px;
+      line-height: 1.6;
+    }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 520px;
+      height: calc(var(--nav-height) + var(--safe-bottom));
+      padding-bottom: var(--safe-bottom);
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      z-index: 40;
+    }
+
+    .nav-btn {
+      border: none;
+      background: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 6px 0;
+      transition: color 0.15s;
+    }
+
+    .nav-btn svg {
+      width: 22px;
+      height: 22px;
+      stroke-width: 2;
+    }
+
+    .nav-btn.active {
+      color: var(--primary);
+    }
+
+    /* Global Toast */
+    .global-toast {
+      position: fixed;
+      top: calc(70px + var(--safe-top));
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      background: rgba(15, 23, 42, 0.92);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 90;
+      max-width: 90vw;
+      text-align: center;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+    }
+
+    .global-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Progress bar for AI Model loading */
+    .loading-progress {
+      width: 180px;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+
+    .loading-progress-bar {
+      height: 100%;
+      width: 15%;
+      background: linear-gradient(90deg, #3b82f6, #06b6d4);
+      border-radius: 999px;
+      transition: width 0.3s ease;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">👤</div>
+        <div>
+          <div class="brand-title">안면인식 출석부</div>
+          <div class="brand-date" id="headerDate">--</div>
+        </div>
+      </div>
+      <div class="model-badge" id="modelBadge">
+        <span class="model-dot"></span>
+        <span id="modelBadgeText">AI 로딩 중</span>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="app-main">
+      <!-- Secure Context Warning (shown only when HTTP non-localhost) -->
+      <div class="alert-banner" id="httpsWarning">
+        <strong>⚠️ 스마트폰 카메라 권한 안내 (HTTPS 필요)</strong>
+        모바일 브라우저는 보안상 <code>https://</code> 주소 또는 <code>localhost</code>에서만 전면 카메라에 접근할 수 있습니다. 파일을 GitHub Pages / Netlify 등에 올리거나 HTTPS 로컬 서버로 열어주세요.
+      </div>
+
+      <!-- TAB 1: CAMERA ATTENDANCE SCAN -->
+      <section class="tab-panel active" id="tab-scan">
+        <div class="stats-strip">
+          <div class="stat-pill present">
+            <div class="num" id="statPresent">0</div>
+            <div class="lbl">오늘 출석</div>
+          </div>
+          <div class="stat-pill late">
+            <div class="num" id="statLate">0</div>
+            <div class="lbl">지각</div>
+          </div>
+          <div class="stat-pill absent">
+            <div class="num" id="statAbsent">0</div>
+            <div class="lbl">미출석</div>
+          </div>
+        </div>
+
+        <div class="camera-card" id="scanCameraCard">
+          <video id="scanVideo" class="camera-video mirrored" autoplay playsinline muted></video>
+          <canvas id="scanCanvas" class="camera-canvas"></canvas>
+
+          <div class="face-guide" id="faceGuide">
+            <div class="face-oval" id="faceOval"></div>
+          </div>
+
+          <div class="camera-top-bar">
+            <div class="scan-status-pill" id="scanStatusPill">
+              <span id="scanStatusText">카메라 대기 중</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="cam-icon-btn" id="btnSoundQuick" title="음성/효과음 전환" aria-label="음성 및 효과음 전환">🔊</button>
+              <button class="cam-icon-btn" id="btnFlipCamera" title="전면/후면 카메라 전환" aria-label="카메라 전환">🔄</button>
+            </div>
+          </div>
+
+          <!-- Placeholder before camera starts or while models load -->
+          <div class="camera-placeholder" id="scanPlaceholder">
+            <div class="placeholder-icon">📷</div>
+            <h3 id="placeholderTitle">AI 안면인식 모델 준비 중...</h3>
+            <p id="placeholderDesc">최초 실행 시 브라우저에서 안면인식 모델을 불러옵니다. (약 3~8초 소요)</p>
+            <div class="loading-progress" id="modelProgressWrap">
+              <div class="loading-progress-bar" id="modelProgressBar"></div>
+            </div>
+            <button class="btn btn-primary" id="btnStartScanHero" style="display:none; margin-top:6px;">
+              전면 카메라 출석 시작
+            </button>
+          </div>
+
+          <!-- Check-in Confirmation Toast -->
+          <div class="checkin-banner" id="checkinBanner">
+            <img class="checkin-avatar" id="checkinAvatar" src="" alt="" />
+            <div class="checkin-info">
+              <div class="checkin-name">
+                <span id="checkinName">홍길동</span>
+                <span class="badge badge-present" id="checkinBadge">출석 완료</span>
+              </div>
+              <div class="checkin-meta" id="checkinMeta">09:00:12 · 일치도 94%</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="camera-controls">
+          <button class="btn btn-primary" id="btnToggleCamera" disabled>
+            카메라 시작
+          </button>
+          <button class="btn btn-secondary" id="btnQuickRegister">
+            + 얼굴 등록
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">최근 출석 기록 (오늘)</h2>
+            <button class="btn btn-soft btn-sm" id="btnGoToLog">전체 보기</button>
+          </div>
+          <div class="log-list" id="recentLogList">
+            <div class="empty-state">아직 오늘 출석한 인원이 없습니다.<br />먼저 인원을 등록하고 전면 카메라를 비춰주세요.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ATTENDANCE SHEET -->
+      <section class="tab-panel" id="tab-log">
+        <div class="card">
+          <div class="toolbar-row" style="margin-bottom:10px;">
+            <input type="date" class="date-input" id="attendanceDateInput" />
+            <button class="btn btn-primary btn-sm" id="btnExportCsv">CSV 저장</button>
+          </div>
+
+          <div class="stats-strip" style="margin-bottom:12px;">
+            <div class="stat-pill present">
+              <div class="num" id="logPresent">0</div>
+              <div class="lbl">출석</div>
+            </div>
+            <div class="stat-pill late">
+              <div class="num" id="logLate">0</div>
+              <div class="lbl">지각</div>
+            </div>
+            <div class="stat-pill">
+              <div class="num" id="logRate" style="color:var(--primary);">0%</div>
+              <div class="lbl">출석률</div>
+            </div>
+          </div>
+
+          <div class="filter-chips" id="logFilterChips">
+            <button class="chip active" data-filter="all">전체</button>
+            <button class="chip" data-filter="present">출석</button>
+            <button class="chip" data-filter="late">지각</button>
+            <button class="chip" data-filter="absent">미출석</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" id="logListTitle">출석 현황</h2>
+            <span style="font-size:12px; color:var(--text-muted);">버튼으로 수동 변경 가능</span>
+          </div>
+          <div class="log-list" id="fullAttendanceList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: PEOPLE MANAGEMENT -->
+      <section class="tab-panel" id="tab-people">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">새 인원 등록</h2>
+            <span class="badge badge-info" id="peopleCountBadge">0명 등록됨</span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputPersonName">이름 *</label>
+            <input type="text" id="inputPersonName" class="form-input" placeholder="예: 김민수" maxlength="30" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inputPersonGroup">소속 / 학번 / 반 (선택)</label>
+            <input type="text" id="inputPersonGroup" class="form-input" placeholder="예: 1반 · 개발팀 · 202601" maxlength="30" />
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+            <button class="btn btn-primary" id="btnOpenRegCamera">📷 카메라 촬영 등록</button>
+            <button class="btn btn-secondary" id="btnUploadPhotoTrigger">🖼️ 사진으로 등록</button>
+            <input type="file" id="inputPhotoFile" accept="image/*" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">등록된 인원 목록</h2>
+          </div>
+          <div class="log-list" id="peopleList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: SETTINGS & BACKUP -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">안면인식 및 출석 설정</h2>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4>음성 안내 (TTS)</h4>
+              <p>출석 시 "OOO님 출석되었습니다" 음성으로 안내</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setVoice" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4>출석 알림 효과음</h4>
+              <p>인식 완료 시 경쾌한 알림음 및 진동 피드백</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setBeep" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4>지각 자동 판정</h4>
+              <p>지정한 기준 시각 이후 출석 시 자동으로 '지각' 처리</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="setLateEnabled" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row" id="lateTimeRow">
+            <div class="setting-info">
+              <h4>지각 기준 시각</h4>
+              <p>이 시각이 지나면 지각으로 기록됩니다</p>
+            </div>
+            <input type="time" id="setLateTime" class="form-input" style="min-height:38px; width:128px; padding:0 10px;" />
+          </div>
+
+          <div class="setting-row" style="flex-direction:column; align-items:stretch; gap:8px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <div class="setting-info">
+                <h4>인식 민감도 (허용 거리)</h4>
+                <p>낮을수록 엄격(오인식 ↓), 높을수록 관대(인식률 ↑)</p>
+              </div>
+              <span class="badge badge-info" id="thresholdLabel">0.48</span>
+            </div>
+            <input type="range" id="setThreshold" min="0.36" max="0.60" step="0.02" style="width:100%; accent-color:var(--primary);" />
+            <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-muted);">
+              <span>엄격 (0.36)</span>
+              <span>권장 (0.48)</span>
+              <span>관대 (0.60)</span>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4>인식 확인 속도</h4>
+              <p>연속 몇 프레임 일치 시 출석 처리할지 설정</p>
+            </div>
+            <select id="setConfirmFrames" class="form-input" style="min-height:38px; width:120px; padding:0 10px; font-size:13.5px;">
+              <option value="2">빠름 (2회)</option>
+              <option value="3">보통 (3회)</option>
+              <option value="5">신중 (5회)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">데이터 백업 및 기기 이전</h2>
+          </div>
+          <p style="margin:0 0 12px; font-size:13px; color:var(--text-sub); line-height:1.5;">
+            등록된 얼굴 특징 데이터와 출석 기록은 현재 스마트폰 브라우저(로컬 저장소)에만 안전하게 보관됩니다. 다른 기기로 옮기거나 백업하려면 JSON 파일로 내보내세요.
+          </p>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+            <button class="btn btn-soft btn-sm" id="btnBackupExport">📤 백업 파일 저장</button>
+            <button class="btn btn-secondary btn-sm" id="btnBackupImportTrigger">📥 백업 불러오기</button>
+            <input type="file" id="inputBackupFile" accept="application/json,.json" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" style="color:var(--danger);">데이터 초기화</h2>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            <button class="btn btn-secondary btn-sm" id="btnResetToday">오늘 출석 기록만 초기화</button>
+            <button class="btn btn-danger btn-sm" id="btnResetAll">모든 인원 및 출석 데이터 삭제</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav" aria-label="메인 메뉴">
+      <button class="nav-btn active" data-tab="scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7V5a2 2 0 0 1 2-2h2" /><path d="M16 3h2a2 2 0 0 1 2 2v2" />
+          <path d="M20 17v2a2 2 0 0 1-2 2h-2" /><path d="M8 21H6a2 2 0 0 1-2-2v-2" />
+          <circle cx="12" cy="11" r="3" /><path d="M7 18a5 5 0 0 1 10 0" />
+        </svg>
+        <span>출석 체크</span>
+      </button>
+      <button class="nav-btn" data-tab="log">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4" /><path d="M8 2v4" />
+          <path d="M3 10h18" /><path d="m9 16 2 2 4-4" />
+        </svg>
+        <span>출석부</span>
+      </button>
+      <button class="nav-btn" data-tab="people">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+        <span>인원 관리</span>
+      </button>
+      <button class="nav-btn" data-tab="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span>설정</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Live Face Registration Modal -->
+  <div class="modal-backdrop" id="regModal">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title" id="regModalTitle">얼굴 등록 촬영</h3>
+        <button class="close-btn" id="btnCloseRegModal" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="reg-preview-wrap">
+        <video id="regVideo" class="camera-video mirrored" autoplay playsinline muted></video>
+        <canvas id="regCanvas" class="camera-canvas"></canvas>
+        <div class="reg-guide-msg" id="regGuideMsg">카메라를 준비하고 있습니다...</div>
+      </div>
+
+      <div class="sample-dots" aria-label="샘플 촬영 진행률">
+        <div class="sample-dot" id="sDot0"></div>
+        <div class="sample-dot" id="sDot1"></div>
+        <div class="sample-dot" id="sDot2"></div>
+      </div>
+
+      <p style="margin:0 0 14px; font-size:12.5px; color:var(--text-sub); text-align:center; line-height:1.5;">
+        정확한 인식을 위해 <strong>3회 연속</strong>으로 얼굴 특징을 추출합니다.<br />
+        정면을 바라본 상태에서 살짝 고개를 움직여 주시면 더 잘 인식됩니다.
+      </p>
+
+      <button class="btn btn-primary" id="btnCaptureSamples" style="width:100%;" disabled>
+        얼굴 촬영 시작 (3회 자동)
+      </button>
+    </div>
+  </div>
+
+  <!-- Global Toast -->
+  <div class="global-toast" id="globalToast"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // ============================================================
+      // 1. CONSTANTS & STORAGE KEYS
+      // ============================================================
+      const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1/model';
+      const STORAGE_KEYS = {
+        PEOPLE: 'face_attendance_people_v1',
+        RECORDS: 'face_attendance_records_v1',
+        SETTINGS: 'face_attendance_settings_v1',
+      };
+
+      const DEFAULT_SETTINGS = {
+        voice: true,
+        beep: true,
+        lateEnabled: true,
+        lateTime: '09:00',
+        threshold: 0.48,
+        confirmFrames: 3,
+      };
+
+      // ============================================================
+      // 2. APPLICATION STATE
+      // ============================================================
+      const state = {
+        modelsLoaded: false,
+        activeTab: 'scan',
+        facingMode: 'user', // 'user' (전면) | 'environment' (후면)
+        stream: null,
+        isScanning: false,
+        scanLoopToken: 0,
+        people: [], // [{ id, name, group, avatar, descriptors: number[][], createdAt }]
+        records: {}, // { 'YYYY-MM-DD': { [personId]: { status, time, confidence, method } } }
+        settings: { ...DEFAULT_SETTINGS },
+        faceMatcher: null,
+        logFilter: 'all',
+        selectedDate: getTodayKey(),
+
+        // Consecutive recognition tracking
+        candidate: { id: null, count: 0, lastSeen: 0 },
+        recentToastCooldown: {}, // { personId: timestamp }
+
+        // Registration modal state
+        regTargetPersonId: null, // null = new person, string = add samples to existing
+        regCapturing: false,
+        regPreviewLoopToken: 0,
+      };
+
+      // ============================================================
+      // 3. DOM REFERENCES
+      // ============================================================
+      const $ = (id) => document.getElementById(id);
+
+      const els = {
+        headerDate: $('headerDate'),
+        modelBadge: $('modelBadge'),
+        modelBadgeText: $('modelBadgeText'),
+        httpsWarning: $('httpsWarning'),
+        globalToast: $('globalToast'),
+
+        // Scan tab
+        statPresent: $('statPresent'),
+        statLate: $('statLate'),
+        statAbsent: $('statAbsent'),
+        scanVideo: $('scanVideo'),
+        scanCanvas: $('scanCanvas'),
+        faceOval: $('faceOval'),
+        scanStatusText: $('scanStatusText'),
+        scanPlaceholder: $('scanPlaceholder'),
+        placeholderTitle: $('placeholderTitle'),
+        placeholderDesc: $('placeholderDesc'),
+        modelProgressWrap: $('modelProgressWrap'),
+        modelProgressBar: $('modelProgressBar'),
+        btnStartScanHero: $('btnStartScanHero'),
+        btnToggleCamera: $('btnToggleCamera'),
+        btnFlipCamera: $('btnFlipCamera'),
+        btnSoundQuick: $('btnSoundQuick'),
+        btnQuickRegister: $('btnQuickRegister'),
+        btnGoToLog: $('btnGoToLog'),
+        checkinBanner: $('checkinBanner'),
+        checkinAvatar: $('checkinAvatar'),
+        checkinName: $('checkinName'),
+        checkinBadge: $('checkinBadge'),
+        checkinMeta: $('checkinMeta'),
+        recentLogList: $('recentLogList'),
+
+        // Log tab
+        attendanceDateInput: $('attendanceDateInput'),
+        btnExportCsv: $('btnExportCsv'),
+        logPresent: $('logPresent'),
+        logLate: $('logLate'),
+        logRate: $('logRate'),
+        logFilterChips: $('logFilterChips'),
+        logListTitle: $('logListTitle'),
+        fullAttendanceList: $('fullAttendanceList'),
+
+        // People tab
+        peopleCountBadge: $('peopleCountBadge'),
+        inputPersonName: $('inputPersonName'),
+        inputPersonGroup: $('inputPersonGroup'),
+        btnOpenRegCamera: $('btnOpenRegCamera'),
+        btnUploadPhotoTrigger: $('btnUploadPhotoTrigger'),
+        inputPhotoFile: $('inputPhotoFile'),
+        peopleList: $('peopleList'),
+
+        // Settings tab
+        setVoice: $('setVoice'),
+        setBeep: $('setBeep'),
+        setLateEnabled: $('setLateEnabled'),
+        setLateTime: $('setLateTime'),
+        lateTimeRow: $('lateTimeRow'),
+        setThreshold: $('setThreshold'),
+        thresholdLabel: $('thresholdLabel'),
+        setConfirmFrames: $('setConfirmFrames'),
+        btnBackupExport: $('btnBackupExport'),
+        btnBackupImportTrigger: $('btnBackupImportTrigger'),
+        inputBackupFile: $('inputBackupFile'),
+        btnResetToday: $('btnResetToday'),
+        btnResetAll: $('btnResetAll'),
+
+        // Registration modal
+        regModal: $('regModal'),
+        regModalTitle: $('regModalTitle'),
+        btnCloseRegModal: $('btnCloseRegModal'),
+        regVideo: $('regVideo'),
+        regCanvas: $('regCanvas'),
+        regGuideMsg: $('regGuideMsg'),
+        btnCaptureSamples: $('btnCaptureSamples'),
+        sampleDots: [$('sDot0'), $('sDot1'), $('sDot2')],
+      };
+
+      // ============================================================
+      // 4. DATE & UTILITY HELPERS
+      // ============================================================
+      function getTodayKey() {
+        const d = new Date();
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+
+      function formatTimeNow() {
+        const d = new Date();
+        return d.toTimeString().slice(0, 8);
+      }
+
+      function formatHeaderDate() {
+        const d = new Date();
+        const days = ['일', '월', '화', '수', '목', '금', '토'];
+        return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function generateId() {
+        return 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      }
+
+      let toastTimer = null;
+      function showToast(msg, duration = 2600) {
+        els.globalToast.textContent = msg;
+        els.globalToast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          els.globalToast.classList.remove('show');
+        }, duration);
+      }
+
+      let checkinBannerTimer = null;
+      function showCheckinBanner(person, status, timeStr, confidence, already = false) {
+        els.checkinBanner.classList.remove('late', 'already');
+        if (already) {
+          els.checkinBanner.classList.add('already');
+          els.checkinBadge.className = 'badge badge-info';
+          els.checkinBadge.textContent = '이미 출석됨';
+        } else if (status === 'late') {
+          els.checkinBanner.classList.add('late');
+          els.checkinBadge.className = 'badge badge-late';
+          els.checkinBadge.textContent = '지각 출석';
+        } else {
+          els.checkinBadge.className = 'badge badge-present';
+          els.checkinBadge.textContent = '출석 완료';
+        }
+
+        els.checkinAvatar.src = person.avatar || '';
+        els.checkinName.textContent = person.name;
+        const groupText = person.group ? `${person.group} · ` : '';
+        const confText = confidence != null ? ` · 일치도 ${confidence}%` : '';
+        els.checkinMeta.textContent = `${groupText}${timeStr}${confText}`;
+
+        els.checkinBanner.classList.add('show');
+        clearTimeout(checkinBannerTimer);
+        checkinBannerTimer = setTimeout(() => {
+          els.checkinBanner.classList.remove('show');
+        }, 3200);
+      }
+
+      // ============================================================
+      // 5. AUDIO & HAPTIC FEEDBACK (Web Audio API + SpeechSynthesis)
+      // ============================================================
+      let audioCtx = null;
+      function playChime(type = 'present') {
+        if (!state.settings.beep) return;
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+
+          const now = audioCtx.currentTime;
+          const notes = type === 'late' ? [523.25, 659.25] : [587.33, 880.0];
+          notes.forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.09);
+            gain.gain.setValueAtTime(0.001, now + idx * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.09 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.09 + 0.24);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + idx * 0.09);
+            osc.stop(now + idx * 0.09 + 0.26);
+          });
+        } catch (_) {}
+
+        if (navigator.vibrate) {
+          try { navigator.vibrate(type === 'late' ? [80, 50, 80] : 90); } catch (_) {}
+        }
+      }
+
+      function speakKorean(text) {
+        if (!state.settings.voice || !('speechSynthesis' in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.lang = 'ko-KR';
+          utter.rate = 1.05;
+          window.speechSynthesis.speak(utter);
+        } catch (_) {}
+      }
+
+      // ============================================================
+      // 6. PERSISTENCE (LocalStorage)
+      // ============================================================
+      function loadStorage() {
+        try {
+          const rawPeople = localStorage.getItem(STORAGE_KEYS.PEOPLE);
+          if (rawPeople) state.people = JSON.parse(rawPeople);
+        } catch (e) {
+          console.error('Failed to parse people:', e);
+        }
+
+        try {
+          const rawRecords = localStorage.getItem(STORAGE_KEYS.RECORDS);
+          if (rawRecords) state.records = JSON.parse(rawRecords);
+        } catch (e) {
+          console.error('Failed to parse records:', e);
+        }
+
+        try {
+          const rawSettings = localStorage.getItem(STORAGE_KEYS.SETTINGS);
+          if (rawSettings) {
+            state.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(rawSettings) };
+          }
+        } catch (e) {
+          console.error('Failed to parse settings:', e);
+        }
+      }
+
+      function savePeople() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.PEOPLE, JSON.stringify(state.people));
+        } catch (e) {
+          showToast('저장 공간이 부족합니다. 백업 후 불필요한 데이터를 정리해주세요.', 4000);
+        }
+        rebuildFaceMatcher();
+      }
+
+      function saveRecords() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.RECORDS, JSON.stringify(state.records));
+        } catch (e) {
+          showToast('출석 기록 저장 중 오류가 발생했습니다.', 3500);
+        }
+      }
+
+      function saveSettings() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(state.settings));
+        } catch (_) {}
+        rebuildFaceMatcher();
+      }
+
+      // ============================================================
+      // 7. FACE-API MODEL LOADING & MATCHER
+      // ============================================================
+      async function waitForFaceApiGlobal(timeoutMs = 15000) {
+        const start = Date.now();
+        while (typeof window.faceapi === 'undefined') {
+          if (Date.now() - start > timeoutMs) {
+            throw new Error('face-api 라이브러리 로드 시간 초과');
+          }
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+
+      async function loadModels() {
+        try {
+          els.modelProgressBar.style.width = '20%';
+          await waitForFaceApiGlobal();
+
+          els.placeholderTitle.textContent = 'AI 모델 불러오는 중 (1/3)';
+          els.modelProgressBar.style.width = '40%';
+          await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+
+          els.placeholderTitle.textContent = '얼굴 특징점 모델 로드 중 (2/3)';
+          els.modelProgressBar.style.width = '70%';
+          await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+
+          els.placeholderTitle.textContent = '안면 인식 모델 로드 중 (3/3)';
+          els.modelProgressBar.style.width = '92%';
+          await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+
+          els.modelProgressBar.style.width = '100%';
+          state.modelsLoaded = true;
+          rebuildFaceMatcher();
+
+          els.modelBadge.classList.add('ready');
+          els.modelBadgeText.textContent = 'AI 준비 완료';
+          els.modelProgressWrap.style.display = 'none';
+          els.placeholderTitle.textContent = '전면 카메라 출석 준비 완료';
+          els.placeholderDesc.textContent = state.people.length === 0
+            ? '먼저 [인원 관리] 또는 [+ 얼굴 등록]에서 출석할 인원의 얼굴을 등록해주세요.'
+            : `등록된 ${state.people.length}명의 얼굴을 실시간으로 인식할 준비가 되었습니다.`;
+          els.btnStartScanHero.style.display = 'inline-flex';
+          els.btnToggleCamera.disabled = false;
+        } catch (err) {
+          console.error(err);
+          els.modelBadge.classList.add('error');
+          els.modelBadgeText.textContent = 'AI 로드 실패';
+          els.modelProgressWrap.style.display = 'none';
+          els.placeholderTitle.textContent = 'AI 모델을 불러오지 못했습니다';
+          els.placeholderDesc.textContent = '인터넷 연결을 확인한 뒤 페이지를 새로고침 해주세요.';
+          showToast('AI 모델 로드 실패: 인터넷 연결을 확인하세요.', 4500);
+        }
+      }
+
+      function rebuildFaceMatcher() {
+        if (!state.modelsLoaded || typeof window.faceapi === 'undefined') return;
+        const labeled = state.people
+          .filter((p) => Array.isArray(p.descriptors) && p.descriptors.length > 0)
+          .map((p) => {
+            const floatDescriptors = p.descriptors.map((d) => new Float32Array(d));
+            return new faceapi.LabeledFaceDescriptors(p.id, floatDescriptors);
+          });
+
+        if (labeled.length === 0) {
+          state.faceMatcher = null;
+          return;
+        }
+        state.faceMatcher = new faceapi.FaceMatcher(labeled, state.settings.threshold);
+      }
+
+      // ============================================================
+      // 8. CAMERA STREAM MANAGEMENT (Single Active Stream)
+      // ============================================================
+      async function acquireCameraStream(facingMode) {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          throw new Error('이 브라우저 또는 접속 환경(HTTP)에서는 카메라를 사용할 수 없습니다.');
+        }
+
+        const primaryConstraints = {
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 640 },
+            height: { ideal: 480 },
+          },
+          audio: false,
+        };
+
+        try {
+          return await navigator.mediaDevices.getUserMedia(primaryConstraints);
+        } catch (_) {
+          // Fallback for desktop webcams or strict browsers
+          return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
+      }
+
+      function stopActiveStream() {
+        state.isScanning = false;
+        state.scanLoopToken++;
+        state.regPreviewLoopToken++;
+
+        if (state.stream) {
+          state.stream.getTracks().forEach((t) => t.stop());
+          state.stream = null;
+        }
+        els.scanVideo.srcObject = null;
+        els.regVideo.srcObject = null;
+        clearCanvas(els.scanCanvas);
+        clearCanvas(els.regCanvas);
+        els.faceOval.classList.remove('detecting', 'matched');
+        updateScanControlsUI();
+      }
+
+      async function attachStreamToVideo(videoEl, facingMode) {
+        stopActiveStream();
+        const stream = await acquireCameraStream(facingMode);
+        state.stream = stream;
+        videoEl.srcObject = stream;
+        const isFront = facingMode === 'user';
+        videoEl.classList.toggle('mirrored', isFront);
+
+        await new Promise((resolve) => {
+          if (videoEl.readyState >= 2) return resolve();
+          videoEl.onloadedmetadata = () => resolve();
+        });
+        await videoEl.play();
+      }
+
+      function clearCanvas(canvas) {
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // Accurate object-fit: cover + optional horizontal mirror coordinate transform
+      function mapBoxToDisplay(box, videoEl, canvasEl, mirrored) {
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+        const cw = canvasEl.clientWidth;
+        const ch = canvasEl.clientHeight;
+        if (!vw || !vh || !cw || !ch) return null;
+
+        const scale = Math.max(cw / vw, ch / vh);
+        const renderedW = vw * scale;
+        const renderedH = vh * scale;
+        const offsetX = (cw - renderedW) / 2;
+        const offsetY = (ch - renderedH) / 2;
+
+        const dx = offsetX + box.x * scale;
+        const dy = offsetY + box.y * scale;
+        const dw = box.width * scale;
+        const dh = box.height * scale;
+
+        return {
+          x: mirrored ? cw - (dx + dw) : dx,
+          y: dy,
+          width: dw,
+          height: dh,
+        };
+      }
+
+      function syncCanvasResolution(canvasEl) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = canvasEl.clientWidth;
+        const ch = canvasEl.clientHeight;
+        const targetW = Math.round(cw * dpr);
+        const targetH = Math.round(ch * dpr);
+        if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
+          canvasEl.width = targetW;
+          canvasEl.height = targetH;
+        }
+        const ctx = canvasEl.getContext('2d');
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cw, ch);
+        return ctx;
+      }
+
+      function captureFaceThumbnail(videoEl, box, mirrored = true) {
+        const vw = videoEl.videoWidth;
+        const vh = videoEl.videoHeight;
+        if (!vw || !vh) return '';
+
+        const pad = Math.max(box.width, box.height) * 0.25;
+        const sx = Math.max(0, box.x - pad);
+        const sy = Math.max(0, box.y - pad);
+        const sw = Math.min(vw - sx, box.width + pad * 2);
+        const sh = Math.min(vh - sy, box.height + pad * 2);
+
+        const size = 128;
+        const off = document.createElement('canvas');
+        off.width = size;
+        off.height = size;
+        const ctx = off.getContext('2d');
+        if (mirrored) {
+          ctx.translate(size, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, size, size);
+        return off.toDataURL('image/jpeg', 0.78);
+      }
+
+      // ============================================================
+      // 9. REAL-TIME ATTENDANCE SCANNING LOOP
+      // ============================================================
+      function updateScanControlsUI() {
+        if (state.isScanning) {
+          els.scanPlaceholder.classList.add('hidden');
+          els.btnToggleCamera.textContent = '⏹ 카메라 중지';
+          els.btnToggleCamera.classList.remove('btn-primary');
+          els.btnToggleCamera.classList.add('btn-danger');
+        } else {
+          els.scanPlaceholder.classList.remove('hidden');
+          els.btnToggleCamera.textContent = '📷 전면 카메라 시작';
+          els.btnToggleCamera.classList.remove('btn-danger');
+          els.btnToggleCamera.classList.add('btn-primary');
+          els.scanStatusText.textContent = '카메라 대기 중';
+        }
+      }
+
+      async function startScanning() {
+        if (!state.modelsLoaded) {
+          showToast('AI 모델 로딩이 완료될 때까지 잠시만 기다려주세요.');
+          return;
+        }
+        try {
+          els.scanStatusText.textContent = '카메라 여는 중...';
+          await attachStreamToVideo(els.scanVideo, state.facingMode);
+          state.isScanning = true;
+          state.candidate = { id: null, count: 0, lastSeen: 0 };
+          updateScanControlsUI();
+
+          const myToken = ++state.scanLoopToken;
+          runScanLoop(myToken);
+        } catch (err) {
+          console.error(err);
+          stopActiveStream();
+          showToast(err.message || '카메라 권한이 거부되었거나 사용할 수 없습니다.', 4200);
+        }
+      }
+
+      async function runScanLoop(token) {
+        const detectorOptions = new faceapi.TinyFaceDetectorOptions({
+          inputSize: 320,
+          scoreThreshold: 0.5,
+        });
+
+        while (state.isScanning && state.scanLoopToken === token) {
+          if (els.scanVideo.readyState < 2) {
+            await sleep(100);
+            continue;
+          }
+
+          try {
+            const detections = await faceapi
+              .detectAllFaces(els.scanVideo, detectorOptions)
+              .withFaceLandmarks()
+              .withFaceDescriptors();
+
+            if (!state.isScanning || state.scanLoopToken !== token) break;
+
+            const ctx = syncCanvasResolution(els.scanCanvas);
+            const mirrored = state.facingMode === 'user';
+
+            if (detections.length === 0) {
+              els.faceOval.classList.remove('detecting', 'matched');
+              els.scanStatusText.textContent = state.people.length === 0
+                ? '등록된 인원이 없습니다 (먼저 등록)'
+                : '얼굴을 화면 중앙에 맞춰주세요';
+              if (Date.now() - state.candidate.lastSeen > 1200) {
+                state.candidate = { id: null, count: 0, lastSeen: 0 };
+              }
+            } else {
+              // Pick the largest face as primary for attendance confirmation
+              detections.sort((a, b) => (b.detection.box.width * b.detection.box.height) - (a.detection.box.width * a.detection.box.height));
+              const primary = detections[0];
+              let anyMatched = false;
+
+              detections.forEach((det, idx) => {
+                const displayBox = mapBoxToDisplay(det.detection.box, els.scanVideo, els.scanCanvas, mirrored);
+                if (!displayBox) return;
+
+                let labelText = '미등록 얼굴';
+                let boxColor = '#f59e0b';
+                let progressRatio = 0;
+
+                if (state.faceMatcher) {
+                  const bestMatch = state.faceMatcher.findBestMatch(det.descriptor);
+                  if (bestMatch.label !== 'unknown') {
+                    const person = state.people.find((p) => p.id === bestMatch.label);
+                    if (person) {
+                      anyMatched = true;
+                      const confidence = Math.max(0, Math.min(99, Math.round((1 - bestMatch.distance) * 100)));
+                      const todayRec = getTodayRecord(person.id);
+
+                      if (idx === 0) {
+                        if (todayRec && todayRec.status !== 'absent') {
+                          labelText = `${person.name} · 출석 완료 (${todayRec.time.slice(0, 5)})`;
+                          boxColor = '#3b82f6';
+                          els.scanStatusText.textContent = `${person.name}님은 이미 출석 완료되었습니다`;
+                          maybeShowAlreadyBanner(person, todayRec, confidence);
+                        } else {
+                          // Consecutive frame check
+                          if (state.candidate.id === person.id) {
+                            state.candidate.count += 1;
+                          } else {
+                            state.candidate = { id: person.id, count: 1, lastSeen: Date.now() };
+                          }
+                          state.candidate.lastSeen = Date.now();
+                          const needed = Number(state.settings.confirmFrames) || 3;
+                          progressRatio = Math.min(1, state.candidate.count / needed);
+
+                          labelText = `${person.name} (${confidence}%) 확인 중...`;
+                          boxColor = '#10b981';
+                          els.scanStatusText.textContent = `${person.name}님 인식 중 (${state.candidate.count}/${needed})`;
+
+                          if (state.candidate.count >= needed) {
+                            recordAttendance(person, confidence);
+                            state.candidate = { id: null, count: 0, lastSeen: 0 };
+                          }
+                        }
+                      } else {
+                        labelText = `${person.name} (${confidence}%)`;
+                        boxColor = '#10b981';
+                      }
+                    }
+                  } else if (idx === 0) {
+                    els.scanStatusText.textContent = '미등록 얼굴입니다 (인원 등록 필요)';
+                    state.candidate = { id: null, count: 0, lastSeen: 0 };
+                  }
+                } else if (idx === 0) {
+                  els.scanStatusText.textContent = '얼굴 감지됨 · 등록된 인원이 없습니다';
+                }
+
+                drawFaceOverlay(ctx, displayBox, labelText, boxColor, progressRatio);
+              });
+
+              els.faceOval.classList.toggle('detecting', !anyMatched);
+              els.faceOval.classList.toggle('matched', anyMatched);
+            }
+          } catch (err) {
+            console.warn('Detection frame skipped:', err);
+          }
+
+          await sleep(90);
+        }
+      }
+
+      function drawFaceOverlay(ctx, box, label, color, progressRatio = 0) {
+        const { x, y, width, height } = box;
+        const cornerLen = Math.min(22, width * 0.22, height * 0.22);
+
+        // Corner brackets (sleek biometric style)
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+
+        // Top-left
+        ctx.beginPath();
+        ctx.moveTo(x, y + cornerLen);
+        ctx.lineTo(x, y);
+        ctx.lineTo(x + cornerLen, y);
+        // Top-right
+        ctx.moveTo(x + width - cornerLen, y);
+        ctx.lineTo(x + width, y);
+        ctx.lineTo(x + width, y + cornerLen);
+        // Bottom-right
+        ctx.moveTo(x + width, y + height - cornerLen);
+        ctx.lineTo(x + width, y + height);
+        ctx.lineTo(x + width - cornerLen, y + height);
+        // Bottom-left
+        ctx.moveTo(x + cornerLen, y + height);
+        ctx.lineTo(x, y + height);
+        ctx.lineTo(x, y + height - cornerLen);
+        ctx.stroke();
+
+        // Confirmation progress bar under box
+        if (progressRatio > 0) {
+          const barY = y + height + 6;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          roundRect(ctx, x, barY, width, 5, 3);
+          ctx.fill();
+          ctx.fillStyle = color;
+          roundRect(ctx, x, barY, Math.max(6, width * progressRatio), 5, 3);
+          ctx.fill();
+        }
+
+        // Readable Name Pill above box
+        ctx.font = '600 13px "Pretendard Variable", -apple-system, sans-serif';
+        const textWidth = ctx.measureText(label).width;
+        const pillW = textWidth + 16;
+        const pillH = 26;
+        const pillX = Math.max(6, Math.min(x + (width - pillW) / 2, ctx.canvas.clientWidth - pillW - 6));
+        const pillY = Math.max(58, y - pillH - 8);
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+        roundRect(ctx, pillX, pillY, pillW, pillH, 999);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, pillX + 8, pillY + pillH / 2 + 0.5);
+        ctx.restore();
+      }
+
+      function roundRect(ctx, x, y, w, h, r) {
+        const radius = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(x + radius, y);
+        ctx.arcTo(x + w, y, x + w, y + h, radius);
+        ctx.arcTo(x + w, y + h, x, y + h, radius);
+        ctx.arcTo(x, y + h, x, y, radius);
+        ctx.arcTo(x, y, x + w, y, radius);
+        ctx.closePath();
+      }
+
+      function sleep(ms) {
+        return new Promise((r) => setTimeout(r, ms));
+      }
+
+      // ============================================================
+      // 10. ATTENDANCE RECORD LOGIC
+      // ============================================================
+      function getTodayRecord(personId) {
+        const today = getTodayKey();
+        return state.records[today]?.[personId] || null;
+      }
+
+      function determineStatus(timeStr) {
+        if (!state.settings.lateEnabled) return 'present';
+        const hm = timeStr.slice(0, 5);
+        return hm > state.settings.lateTime ? 'late' : 'present';
+      }
+
+      function recordAttendance(person, confidence) {
+        const today = getTodayKey();
+        if (!state.records[today]) state.records[today] = {};
+
+        const nowTime = formatTimeNow();
+        const status = determineStatus(nowTime);
+
+        state.records[today][person.id] = {
+          status,
+          time: nowTime,
+          confidence,
+          method: 'face',
+        };
+        saveRecords();
+
+        state.recentToastCooldown[person.id] = Date.now();
+        playChime(status);
+        speakKorean(status === 'late' ? `${person.name}님, 지각 출석되었습니다.` : `${person.name}님, 출석되었습니다.`);
+        showCheckinBanner(person, status, nowTime, confidence, false);
+
+        renderAllViews();
+      }
+
+      function maybeShowAlreadyBanner(person, rec, confidence) {
+        const last = state.recentToastCooldown[person.id] || 0;
+        if (Date.now() - last > 8000) {
+          state.recentToastCooldown[person.id] = Date.now();
+          showCheckinBanner(person, rec.status, rec.time, confidence, true);
+        }
+      }
+
+      function setManualAttendance(dateKey, personId, status) {
+        if (!state.records[dateKey]) state.records[dateKey] = {};
+        if (status === 'absent') {
+          delete state.records[dateKey][personId];
+        } else {
+          const existing = state.records[dateKey][personId];
+          state.records[dateKey][personId] = {
+            status,
+            time: existing?.time || formatTimeNow(),
+            confidence: existing?.confidence ?? null,
+            method: 'manual',
+          };
+        }
+        saveRecords();
+        renderAllViews();
+      }
+
+      // ============================================================
+      // 11. FACE REGISTRATION (LIVE 3-SAMPLE CAPTURE & PHOTO UPLOAD)
+      // ============================================================
+      async function openRegistrationModal(targetPersonId = null) {
+        if (!state.modelsLoaded) {
+          showToast('AI 모델 로딩 완료 후 등록할 수 있습니다.');
+          return;
+        }
+
+        const name = els.inputPersonName.value.trim();
+        if (!targetPersonId && !name) {
+          showToast('먼저 등록할 인원의 이름을 입력해주세요.');
+          els.inputPersonName.focus();
+          return;
+        }
+
+        state.regTargetPersonId = targetPersonId;
+        state.regCapturing = false;
+        els.sampleDots.forEach((d) => d.classList.remove('done'));
+        els.btnCaptureSamples.disabled = true;
+        els.btnCaptureSamples.textContent = '카메라 연결 중...';
+
+        if (targetPersonId) {
+          const person = state.people.find((p) => p.id === targetPersonId);
+          els.regModalTitle.textContent = `${person ? person.name : ''} 얼굴 데이터 추가`;
+        } else {
+          els.regModalTitle.textContent = `${name}님 얼굴 등록 촬영`;
+        }
+
+        els.regModal.classList.add('open');
+
+        try {
+          await attachStreamToVideo(els.regVideo, 'user');
+          els.regGuideMsg.textContent = '얼굴을 화면 중앙에 맞추고 아래 버튼을 눌러주세요';
+          els.btnCaptureSamples.disabled = false;
+          els.btnCaptureSamples.textContent = '얼굴 촬영 시작 (3회 자동)';
+
+          const token = ++state.regPreviewLoopToken;
+          runRegPreviewLoop(token);
+        } catch (err) {
+          console.error(err);
+          closeRegistrationModal();
+          showToast(err.message || '카메라를 열 수 없습니다.', 4000);
+        }
+      }
+
+      async function runRegPreviewLoop(token) {
+        const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+        while (state.regPreviewLoopToken === token && els.regModal.classList.contains('open')) {
+          if (!state.regCapturing && els.regVideo.readyState >= 2) {
+            try {
+              const det = await faceapi.detectSingleFace(els.regVideo, opts);
+              if (state.regPreviewLoopToken !== token) break;
+              if (state.regCapturing) {
+                await sleep(140);
+                continue;
+              }
+              const ctx = syncCanvasResolution(els.regCanvas);
+              if (det) {
+                const box = mapBoxToDisplay(det.box, els.regVideo, els.regCanvas, true);
+                if (box) drawFaceOverlay(ctx, box, '얼굴 감지됨 · 촬영 가능', '#10b981', 0);
+              }
+            } catch (_) {}
+          }
+          await sleep(140);
+        }
+      }
+
+      async function captureThreeSamples() {
+        if (state.regCapturing) return;
+        state.regCapturing = true;
+        els.btnCaptureSamples.disabled = true;
+        els.sampleDots.forEach((d) => d.classList.remove('done'));
+
+        const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.55 });
+        const prompts = [
+          '1/3 · 정면을 바라봐 주세요...',
+          '2/3 · 좋아요! 얼굴을 아주 살짝 좌측으로...',
+          '3/3 · 마지막! 얼굴을 살짝 우측 또는 정면으로...',
+        ];
+
+        const descriptors = [];
+        let bestAvatar = '';
+        let attempts = 0;
+        const maxAttempts = 45;
+
+        while (descriptors.length < 3 && attempts < maxAttempts && els.regModal.classList.contains('open')) {
+          attempts++;
+          const idx = descriptors.length;
+          els.regGuideMsg.textContent = prompts[idx];
+          els.btnCaptureSamples.textContent = `얼굴 분석 중... (${idx}/3)`;
+
+          try {
+            const det = await faceapi
+              .detectSingleFace(els.regVideo, opts)
+              .withFaceLandmarks()
+              .withFaceDescriptor();
+
+            const ctx = syncCanvasResolution(els.regCanvas);
+
+            if (det && det.detection.box.width >= 70) {
+              const box = mapBoxToDisplay(det.detection.box, els.regVideo, els.regCanvas, true);
+              if (box) drawFaceOverlay(ctx, box, `샘플 ${idx + 1}/3 추출 완료!`, '#10b981', (idx + 1) / 3);
+
+              // Round floats to 5 decimals to keep localStorage compact without losing accuracy
+              const rounded = Array.from(det.descriptor, (v) => Math.round(v * 100000) / 100000);
+              descriptors.push(rounded);
+              if (!bestAvatar) {
+                bestAvatar = captureFaceThumbnail(els.regVideo, det.detection.box, true);
+              }
+              els.sampleDots[idx].classList.add('done');
+              playChime('present');
+              await sleep(650);
+            } else {
+              els.regGuideMsg.textContent = '얼굴이 또렷하게 보이도록 조금 더 가까이 와주세요';
+              await sleep(220);
+            }
+          } catch (err) {
+            console.warn(err);
+            await sleep(220);
+          }
+        }
+
+        if (!els.regModal.classList.contains('open')) {
+          state.regCapturing = false;
+          return;
+        }
+
+        if (descriptors.length < 3) {
+          state.regCapturing = false;
+          els.btnCaptureSamples.disabled = false;
+          els.btnCaptureSamples.textContent = '다시 촬영 시도';
+          els.regGuideMsg.textContent = '얼굴을 충분히 인식하지 못했습니다. 밝은 곳에서 다시 시도해주세요.';
+          return;
+        }
+
+        // Save new person or append descriptors
+        if (state.regTargetPersonId) {
+          const person = state.people.find((p) => p.id === state.regTargetPersonId);
+          if (person) {
+            person.descriptors = [...person.descriptors, ...descriptors].slice(-9);
+            if (!person.avatar && bestAvatar) person.avatar = bestAvatar;
+            savePeople();
+            showToast(`${person.name}님의 얼굴 샘플 3개가 추가되었습니다.`);
+          }
+        } else {
+          const name = els.inputPersonName.value.trim();
+          const group = els.inputPersonGroup.value.trim();
+          state.people.push({
+            id: generateId(),
+            name,
+            group,
+            avatar: bestAvatar,
+            descriptors,
+            createdAt: new Date().toISOString(),
+          });
+          savePeople();
+          els.inputPersonName.value = '';
+          els.inputPersonGroup.value = '';
+          showToast(`${name}님이 출석부에 등록되었습니다!`);
+        }
+
+        state.regCapturing = false;
+        closeRegistrationModal();
+        renderAllViews();
+      }
+
+      function closeRegistrationModal() {
+        state.regCapturing = false;
+        state.regTargetPersonId = null;
+        els.regModal.classList.remove('open');
+        stopActiveStream();
+      }
+
+      async function handlePhotoUpload(file) {
+        if (!file) return;
+        if (!state.modelsLoaded) {
+          showToast('AI 모델 로딩이 완료된 뒤 다시 시도해주세요.');
+          return;
+        }
+        const name = els.inputPersonName.value.trim();
+        if (!name) {
+          showToast('사진을 선택하기 전에 이름을 먼저 입력해주세요.');
+          els.inputPersonName.focus();
+          return;
+        }
+
+        showToast('사진에서 얼굴을 분석하는 중...');
+        try {
+          const img = await loadImageFromFile(file);
+          const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 });
+          const det = await faceapi
+            .detectSingleFace(img, opts)
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+
+          if (!det) {
+            showToast('사진에서 얼굴을 찾지 못했습니다. 정면이 잘 보이는 사진을 선택해주세요.', 3800);
+            return;
+          }
+
+          // Crop thumbnail from uploaded image
+          const box = det.detection.box;
+          const pad = Math.max(box.width, box.height) * 0.25;
+          const sx = Math.max(0, box.x - pad);
+          const sy = Math.max(0, box.y - pad);
+          const sw = Math.min(img.width - sx, box.width + pad * 2);
+          const sh = Math.min(img.height - sy, box.height + pad * 2);
+          const off = document.createElement('canvas');
+          off.width = 128;
+          off.height = 128;
+          off.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, 128, 128);
+          const avatar = off.toDataURL('image/jpeg', 0.78);
+
+          const rounded = Array.from(det.descriptor, (v) => Math.round(v * 100000) / 100000);
+          state.people.push({
+            id: generateId(),
+            name,
+            group: els.inputPersonGroup.value.trim(),
+            avatar,
+            descriptors: [rounded],
+            createdAt: new Date().toISOString(),
+          });
+          savePeople();
+          els.inputPersonName.value = '';
+          els.inputPersonGroup.value = '';
+          renderAllViews();
+          showToast(`${name}님이 사진으로 등록되었습니다!`);
+        } catch (err) {
+          console.error(err);
+          showToast('사진 분석 중 오류가 발생했습니다.');
+        }
+      }
+
+      function loadImageFromFile(file) {
+        return new Promise((resolve, reject) => {
+          const url = URL.createObjectURL(file);
+          const img = new Image();
+          img.onload = () => {
+            URL.revokeObjectURL(url);
+            resolve(img);
+          };
+          img.onerror = (e) => {
+            URL.revokeObjectURL(url);
+            reject(e);
+          };
+          img.src = url;
+        });
+      }
+
+      // ============================================================
+      // 12. RENDERING UI VIEWS
+      // ============================================================
+      function renderAllViews() {
+        renderTodayStatsAndRecent();
+        renderFullAttendance();
+        renderPeopleList();
+        renderSettingsUI();
+      }
+
+      function renderTodayStatsAndRecent() {
+        const today = getTodayKey();
+        const todayMap = state.records[today] || {};
+        let present = 0;
+        let late = 0;
+        const checkedItems = [];
+
+        state.people.forEach((p) => {
+          const rec = todayMap[p.id];
+          if (rec && rec.status === 'present') {
+            present++;
+            checkedItems.push({ person: p, rec });
+          } else if (rec && rec.status === 'late') {
+            late++;
+            checkedItems.push({ person: p, rec });
+          }
+        });
+
+        const absent = Math.max(0, state.people.length - present - late);
+        els.statPresent.textContent = present;
+        els.statLate.textContent = late;
+        els.statAbsent.textContent = absent;
+
+        // Update placeholder helper text if idle
+        if (state.modelsLoaded && !state.isScanning) {
+          els.placeholderDesc.textContent = state.people.length === 0
+            ? '먼저 [인원 관리] 또는 [+ 얼굴 등록]에서 출석할 인원의 얼굴을 등록해주세요.'
+            : `등록된 ${state.people.length}명의 얼굴을 실시간으로 인식할 준비가 되었습니다.`;
+        }
+
+        // Recent check-ins sorted by time descending
+        checkedItems.sort((a, b) => (b.rec.time || '').localeCompare(a.rec.time || ''));
+        if (checkedItems.length === 0) {
+          els.recentLogList.innerHTML = state.people.length === 0
+            ? '<div class="empty-state">등록된 인원이 없습니다.<br />[+ 얼굴 등록] 버튼으로 첫 인원을 등록해보세요.</div>'
+            : '<div class="empty-state">아직 오늘 출석한 인원이 없습니다.<br />전면 카메라를 켜고 얼굴을 비춰주세요.</div>';
+          return;
+        }
+
+        els.recentLogList.innerHTML = checkedItems.slice(0, 6).map(({ person, rec }) => {
+          const badgeClass = rec.status === 'late' ? 'badge-late' : 'badge-present';
+          const badgeText = rec.status === 'late' ? '지각' : '출석';
+          const methodText = rec.method === 'manual' ? '수동 입력' : `안면인식 ${rec.confidence ?? '-'}%`;
+          return `
+            <div class="log-item">
+              ${renderAvatarHtml(person)}
+              <div class="item-body">
+                <div class="item-title">
+                  <span>${escapeHtml(person.name)}</span>
+                  <span class="badge ${badgeClass}">${badgeText}</span>
+                </div>
+                <div class="item-sub">${person.group ? escapeHtml(person.group) + ' · ' : ''}${rec.time} · ${methodText}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderFullAttendance() {
+        const dateKey = state.selectedDate;
+        els.attendanceDateInput.value = dateKey;
+        const dayMap = state.records[dateKey] || {};
+
+        let present = 0;
+        let late = 0;
+        const rows = state.people.map((person) => {
+          const rec = dayMap[person.id];
+          const status = rec?.status || 'absent';
+          if (status === 'present') present++;
+          else if (status === 'late') late++;
+          return { person, rec, status };
+        });
+
+        const total = state.people.length;
+        const rate = total > 0 ? Math.round(((present + late) / total) * 100) : 0;
+        els.logPresent.textContent = present;
+        els.logLate.textContent = late;
+        els.logRate.textContent = `${rate}%`;
+        els.logListTitle.textContent = `${dateKey} 출석부 (${total}명)`;
+
+        const filtered = rows.filter((r) => state.logFilter === 'all' || r.status === state.logFilter);
+
+        if (total === 0) {
+          els.fullAttendanceList.innerHTML = '<div class="empty-state">등록된 인원이 없습니다. [인원 관리] 탭에서 인원을 먼저 등록해주세요.</div>';
+          return;
+        }
+
+        if (filtered.length === 0) {
+          els.fullAttendanceList.innerHTML = '<div class="empty-state">선택한 조건에 해당하는 인원이 없습니다.</div>';
+          return;
+        }
+
+        els.fullAttendanceList.innerHTML = filtered.map(({ person, rec, status }) => {
+          const timeInfo = rec?.time
+            ? `${rec.time}${rec.method === 'manual' ? ' (수동)' : ` (${rec.confidence ?? '-'}%)`}`
+            : '미출석';
+          return `
+            <div class="log-item">
+              ${renderAvatarHtml(person)}
+              <div class="item-body">
+                <div class="item-title">${escapeHtml(person.name)}</div>
+                <div class="item-sub">${person.group ? escapeHtml(person.group) + ' · ' : ''}${timeInfo}</div>
+              </div>
+              <div class="status-actions">
+                <button class="mini-btn ${status === 'present' ? 'active-present' : ''}" data-action="set-status" data-id="${person.id}" data-status="present">출석</button>
+                <button class="mini-btn ${status === 'late' ? 'active-late' : ''}" data-action="set-status" data-id="${person.id}" data-status="late">지각</button>
+                <button class="mini-btn ${status === 'absent' ? 'active-absent' : ''}" data-action="set-status" data-id="${person.id}" data-status="absent">결석</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderPeopleList() {
+        els.peopleCountBadge.textContent = `${state.people.length}명 등록됨`;
+        if (state.people.length === 0) {
+          els.peopleList.innerHTML = '<div class="empty-state">아직 등록된 인원이 없습니다.<br />위에서 이름을 입력하고 얼굴을 촬영해보세요.</div>';
+          return;
+        }
+
+        els.peopleList.innerHTML = state.people.map((p) => {
+          const sampleCount = p.descriptors?.length || 0;
+          return `
+            <div class="log-item">
+              ${renderAvatarHtml(p)}
+              <div class="item-body">
+                <div class="item-title">
+                  <span>${escapeHtml(p.name)}</span>
+                  <span class="badge badge-info">샘플 ${sampleCount}개</span>
+                </div>
+                <div class="item-sub">${p.group ? escapeHtml(p.group) : '소속 없음'}</div>
+              </div>
+              <div class="status-actions">
+                <button class="mini-btn" data-action="add-sample" data-id="${p.id}" title="인식률 향상을 위해 얼굴 샘플 추가">+ 촬영</button>
+                <button class="mini-btn" data-action="delete-person" data-id="${p.id}" style="color:var(--danger);">삭제</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderAvatarHtml(person) {
+        if (person.avatar) {
+          return `<img class="avatar" src="${person.avatar}" alt="${escapeHtml(person.name)}" />`;
+        }
+        const initial = (person.name || '?').slice(0, 1);
+        return `<div class="avatar">${escapeHtml(initial)}</div>`;
+      }
+
+      function renderSettingsUI() {
+        els.setVoice.checked = !!state.settings.voice;
+        els.setBeep.checked = !!state.settings.beep;
+        els.setLateEnabled.checked = !!state.settings.lateEnabled;
+        els.setLateTime.value = state.settings.lateTime;
+        els.lateTimeRow.style.opacity = state.settings.lateEnabled ? '1' : '0.45';
+        els.setThreshold.value = state.settings.threshold;
+        els.thresholdLabel.textContent = Number(state.settings.threshold).toFixed(2);
+        els.setConfirmFrames.value = String(state.settings.confirmFrames);
+        els.btnSoundQuick.textContent = (state.settings.voice || state.settings.beep) ? '🔊' : '🔇';
+      }
+
+      // ============================================================
+      // 13. CSV EXPORT & JSON BACKUP/RESTORE
+      // ============================================================
+      function exportAttendanceCsv() {
+        if (state.people.length === 0) {
+          showToast('내보낼 출석 데이터가 없습니다.');
+          return;
+        }
+        const dateKey = state.selectedDate;
+        const dayMap = state.records[dateKey] || {};
+        const statusKr = { present: '출석', late: '지각', absent: '미출석' };
+
+        const lines = [['날짜', '이름', '소속/학번', '상태', '출석시각', '인식방식', '일치도(%)']];
+        state.people.forEach((p) => {
+          const rec = dayMap[p.id];
+          const status = rec?.status || 'absent';
+          lines.push([
+            dateKey,
+            p.name,
+            p.group || '',
+            statusKr[status] || status,
+            rec?.time || '',
+            rec ? (rec.method === 'manual' ? '수동' : '안면인식') : '',
+            rec?.confidence != null ? String(rec.confidence) : '',
+          ]);
+        });
+
+        const csvContent = '\uFEFF' + lines
+          .map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
+          .join('\r\n');
+
+        downloadFile(csvContent, `출석부_${dateKey}.csv`, 'text/csv;charset=utf-8;');
+        showToast(`출석부_${dateKey}.csv 파일이 저장되었습니다.`);
+      }
+
+      function exportBackupJson() {
+        const payload = {
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          people: state.people,
+          records: state.records,
+          settings: state.settings,
+        };
+        const json = JSON.stringify(payload, null, 2);
+        downloadFile(json, `안면인식출석부_백업_${getTodayKey()}.json`, 'application/json');
+        showToast('백업 파일이 저장되었습니다.');
+      }
+
+      async function importBackupJson(file) {
+        if (!file) return;
+        try {
+          const text = await file.text();
+          const data = JSON.parse(text);
+          if (!Array.isArray(data.people) || typeof data.records !== 'object') {
+            throw new Error('올바른 백업 파일 형식이 아닙니다.');
+          }
+          if (!confirm(`백업 파일의 인원 ${data.people.length}명과 출석 기록으로 복원할까요? 현재 데이터는 덮어씌워집니다.`)) {
+            return;
+          }
+          state.people = data.people;
+          state.records = data.records || {};
+          if (data.settings) {
+            state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
+          }
+          savePeople();
+          saveRecords();
+          saveSettings();
+          renderAllViews();
+          showToast(`복원 완료! (${state.people.length}명)`);
+        } catch (err) {
+          showToast(err.message || '백업 파일을 읽지 못했습니다.', 3500);
+        }
+      }
+
+      function downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      // ============================================================
+      // 14. NAVIGATION & EVENT LISTENERS
+      // ============================================================
+      function switchTab(tabName) {
+        if (state.activeTab === tabName) return;
+        // Pause scanning camera when leaving scan tab to save smartphone battery & allow registration camera
+        if (state.activeTab === 'scan' && state.isScanning) {
+          stopActiveStream();
+        }
+        state.activeTab = tabName;
+
+        document.querySelectorAll('.tab-panel').forEach((p) => {
+          p.classList.toggle('active', p.id === `tab-${tabName}`);
+        });
+        document.querySelectorAll('.nav-btn').forEach((b) => {
+          b.classList.toggle('active', b.dataset.tab === tabName);
+        });
+        renderAllViews();
+      }
+
+      function bindEvents() {
+        // Bottom Nav
+        document.querySelectorAll('.nav-btn').forEach((btn) => {
+          btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+        });
+
+        // Camera Scan controls
+        const toggleCam = () => {
+          if (state.isScanning) stopActiveStream();
+          else startScanning();
+        };
+        els.btnToggleCamera.addEventListener('click', toggleCam);
+        els.btnStartScanHero.addEventListener('click', startScanning);
+
+        els.btnFlipCamera.addEventListener('click', async () => {
+          state.facingMode = state.facingMode === 'user' ? 'environment' : 'user';
+          showToast(state.facingMode === 'user' ? '전면 카메라로 전환합니다' : '후면 카메라로 전환합니다', 1800);
+          if (state.isScanning) {
+            await startScanning();
+          }
+        });
+
+        els.btnSoundQuick.addEventListener('click', () => {
+          const currentlyOn = state.settings.voice || state.settings.beep;
+          state.settings.voice = !currentlyOn;
+          state.settings.beep = !currentlyOn;
+          saveSettings();
+          renderSettingsUI();
+          showToast(currentlyOn ? '음성 및 효과음 꺼짐' : '음성 및 효과음 켜짐', 1600);
+        });
+
+        els.btnQuickRegister.addEventListener('click', () => {
+          switchTab('people');
+          setTimeout(() => els.inputPersonName.focus(), 120);
+        });
+
+        els.btnGoToLog.addEventListener('click', () => {
+          state.selectedDate = getTodayKey();
+          switchTab('log');
+        });
+
+        // Attendance Log Tab
+        els.attendanceDateInput.addEventListener('change', (e) => {
+          state.selectedDate = e.target.value || getTodayKey();
+          renderFullAttendance();
+        });
+
+        els.btnExportCsv.addEventListener('click', exportAttendanceCsv);
+
+        els.logFilterChips.addEventListener('click', (e) => {
+          const chip = e.target.closest('.chip');
+          if (!chip) return;
+          state.logFilter = chip.dataset.filter;
+          els.logFilterChips.querySelectorAll('.chip').forEach((c) => {
+            c.classList.toggle('active', c === chip);
+          });
+          renderFullAttendance();
+        });
+
+        els.fullAttendanceList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-action="set-status"]');
+          if (!btn) return;
+          setManualAttendance(state.selectedDate, btn.dataset.id, btn.dataset.status);
+          showToast('출석 상태가 변경되었습니다.', 1400);
+        });
+
+        // People Tab
+        els.btnOpenRegCamera.addEventListener('click', () => openRegistrationModal(null));
+        els.btnUploadPhotoTrigger.addEventListener('click', () => {
+          if (!els.inputPersonName.value.trim()) {
+            showToast('사진을 선택하기 전에 이름을 먼저 입력해주세요.');
+            els.inputPersonName.focus();
+            return;
+          }
+          els.inputPhotoFile.value = '';
+          els.inputPhotoFile.click();
+        });
+        els.inputPhotoFile.addEventListener('change', (e) => handlePhotoUpload(e.target.files[0]));
+
+        els.peopleList.addEventListener('click', (e) => {
+          const btn = e.target.closest('[data-action]');
+          if (!btn) return;
+          const id = btn.dataset.id;
+          if (btn.dataset.action === 'add-sample') {
+            openRegistrationModal(id);
+          } else if (btn.dataset.action === 'delete-person') {
+            const person = state.people.find((p) => p.id === id);
+            if (!person) return;
+            if (confirm(`'${person.name}'님을 삭제할까요? (기존 출석 목록에서도 제외됩니다)`)) {
+              state.people = state.people.filter((p) => p.id !== id);
+              savePeople();
+              renderAllViews();
+              showToast(`${person.name}님이 삭제되었습니다.`);
+            }
+          }
+        });
+
+        // Registration Modal
+        els.btnCloseRegModal.addEventListener('click', closeRegistrationModal);
+        els.regModal.addEventListener('click', (e) => {
+          if (e.target === els.regModal) closeRegistrationModal();
+        });
+        els.btnCaptureSamples.addEventListener('click', captureThreeSamples);
+
+        // Settings Tab
+        els.setVoice.addEventListener('change', (e) => {
+          state.settings.voice = e.target.checked;
+          saveSettings();
+          renderSettingsUI();
+        });
+        els.setBeep.addEventListener('change', (e) => {
+          state.settings.beep = e.target.checked;
+          saveSettings();
+          renderSettingsUI();
+        });
+        els.setLateEnabled.addEventListener('change', (e) => {
+          state.settings.lateEnabled = e.target.checked;
+          saveSettings();
+          renderSettingsUI();
+        });
+        els.setLateTime.addEventListener('change', (e) => {
+          state.settings.lateTime = e.target.value || '09:00';
+          saveSettings();
+        });
+        els.setThreshold.addEventListener('input', (e) => {
+          state.settings.threshold = parseFloat(e.target.value);
+          els.thresholdLabel.textContent = state.settings.threshold.toFixed(2);
+        });
+        els.setThreshold.addEventListener('change', () => {
+          saveSettings();
+          showToast(`인식 민감도 ${state.settings.threshold.toFixed(2)} 적용됨`, 1600);
+        });
+        els.setConfirmFrames.addEventListener('change', (e) => {
+          state.settings.confirmFrames = parseInt(e.target.value, 10);
+          saveSettings();
+        });
+
+        els.btnBackupExport.addEventListener('click', exportBackupJson);
+        els.btnBackupImportTrigger.addEventListener('click', () => {
+          els.inputBackupFile.value = '';
+          els.inputBackupFile.click();
+        });
+        els.inputBackupFile.addEventListener('change', (e) => importBackupJson(e.target.files[0]));
+
+        els.btnResetToday.addEventListener('click', () => {
+          if (confirm('오늘 출석 기록만 모두 초기화할까요? 등록된 인원은 유지됩니다.')) {
+            delete state.records[getTodayKey()];
+            saveRecords();
+            renderAllViews();
+            showToast('오늘 출석 기록이 초기화되었습니다.');
+          }
+        });
+
+        els.btnResetAll.addEventListener('click', () => {
+          if (confirm('등록된 모든 인원과 전체 날짜의 출석 기록이 영구 삭제됩니다. 계속할까요?')) {
+            state.people = [];
+            state.records = {};
+            savePeople();
+            saveRecords();
+            renderAllViews();
+            showToast('모든 데이터가 초기화되었습니다.');
+          }
+        });
+
+        // Clean up camera stream when app goes to background on mobile
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden && (state.isScanning || els.regModal.classList.contains('open'))) {
+            if (els.regModal.classList.contains('open')) closeRegistrationModal();
+            else stopActiveStream();
+          }
+        });
+      }
+
+      // ============================================================
+      // 15. INITIALIZATION
+      // ============================================================
+      function init() {
+        els.headerDate.textContent = formatHeaderDate();
+        if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+          els.httpsWarning.classList.add('visible');
+        }
+
+        loadStorage();
+        bindEvents();
+        renderAllViews();
+        loadModels();
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
