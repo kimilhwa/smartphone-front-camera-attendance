@@ -1275,7 +1275,7 @@
 
           <div class="drive-path-box">
             <div><strong>저장 폴더:</strong> 내 구글 드라이브 &gt; agent &gt; Gemini &gt; 안면인식출석부</div>
-            <div><strong>파일 형식:</strong> <code>YYYYMMDD_출석부</code> (이름, 소속, 차량번호 자동 기록)</div>
+            <div><strong>자동 저장 파일:</strong> <code>등록인원_명부</code> (인원 등록 시) · <code>YYYYMMDD_출석부</code> (출석 시)</div>
             <div style="margin-top:4px;">
               <a href="https://drive.google.com/drive/folders/1FreOOnDcyc8ptOTzlWQaWzrHNlF8lHW5" target="_blank" rel="noopener">📂 구글 드라이브 폴더 열기 →</a>
             </div>
@@ -1283,8 +1283,8 @@
 
           <div class="setting-row" style="padding-top:4px;">
             <div class="setting-info">
-              <h4>출석 시 자동 업데이트</h4>
-              <p>안면인식 출석 또는 수동 변경 즉시 드라이브 출석부에 반영</p>
+              <h4>등록 · 출석 시 자동 업데이트</h4>
+              <p>인원 등록/삭제 및 출석 체크 즉시 구글 드라이브 시트에 자동 반영</p>
             </div>
             <label class="switch">
               <input type="checkbox" id="setDriveSyncEnabled" />
@@ -1302,7 +1302,7 @@
             <button class="btn btn-soft btn-sm" id="btnCopyAppsScript">📋 스크립트 복사</button>
           </div>
           <button class="btn btn-secondary btn-sm" id="btnSyncTodayDrive" style="width:100%;">
-            ☁️ 오늘 출석부 지금 동기화
+            ☁️ 등록인원 · 오늘 출석부 지금 동기화
           </button>
 
           <details class="setup-details">
@@ -1501,6 +1501,7 @@
         RECORDS: 'face_attendance_records_v1',
         SETTINGS: 'face_attendance_settings_v1',
         DRIVE_QUEUE: 'face_attendance_drive_queue_v1',
+        DRIVE_PEOPLE_QUEUE: 'face_attendance_drive_people_queue_v1',
       };
 
       const DEFAULT_SETTINGS = {
@@ -1518,8 +1519,11 @@
 
       const APPS_SCRIPT_TEMPLATE = [
         "const FOLDER_ID = '1FreOOnDcyc8ptOTzlWQaWzrHNlF8lHW5';",
-        "const SHEET_NAME = '출석부';",
-        "const HEADERS = ['이름', '소속', '차량번호', '출석상태', '출석시각', '인식방식', '일치도(%)', 'ID'];",
+        "const ATTENDANCE_SHEET_NAME = '출석부';",
+        "const ATTENDANCE_HEADERS = ['이름', '소속', '차량번호', '출석상태', '출석시각', '인식방식', '일치도(%)', 'ID'];",
+        "const PEOPLE_FILE_NAME = '등록인원_명부';",
+        "const PEOPLE_SHEET_NAME = '등록인원';",
+        "const PEOPLE_HEADERS = ['이름', '소속', '차량번호', '얼굴샘플수', '등록일시', 'ID'];",
         "",
         "function doGet() {",
         "  return jsonResponse({ ok: true, message: '안면인식 출석부 Google Drive 연동 웹 앱이 정상 동작 중입니다.', folderId: FOLDER_ID });",
@@ -1536,31 +1540,51 @@
         "    const lock = LockService.getScriptLock();",
         "    lock.waitLock(15000);",
         "    try {",
-        "      const records = Array.isArray(payload.records) ? payload.records : (payload.record ? [payload.record] : [payload]);",
-        "      if (records.length === 0) return jsonResponse({ ok: false, error: '전달된 출석 데이터가 없습니다.' });",
-        "      const byDate = {};",
-        "      records.forEach(function (rec) {",
-        "        const dateKey = String(rec.date || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));",
-        "        if (!byDate[dateKey]) byDate[dateKey] = [];",
-        "        byDate[dateKey].push(rec);",
-        "      });",
-        "      const results = [];",
-        "      Object.keys(byDate).forEach(function (dateKey) {",
-        "        const fileName = dateKey.replace(/-/g, '') + '_출석부';",
-        "        const ss = getOrCreateDailySpreadsheet_(fileName);",
-        "        const sheet = getOrInitSheet_(ss);",
-        "        byDate[dateKey].forEach(function (rec) { upsertAttendanceRow_(sheet, rec); });",
-        "        results.push({ date: dateKey, fileName: fileName, fileId: ss.getId(), fileUrl: ss.getUrl(), count: byDate[dateKey].length });",
-        "      });",
-        "      const last = results[results.length - 1];",
-        "      return jsonResponse({ ok: true, fileName: last.fileName, fileId: last.fileId, fileUrl: last.fileUrl, results: results });",
+        "      const peopleList = Array.isArray(payload.people) ? payload.people : (payload.person ? [payload.person] : []);",
+        "      let records = [];",
+        "      if (Array.isArray(payload.records)) records = payload.records;",
+        "      else if (payload.record) records = [payload.record];",
+        "      else if (payload.action !== 'sync_people' && payload.name) records = [payload];",
+        "      if (peopleList.length === 0 && records.length === 0) return jsonResponse({ ok: false, error: '전달된 등록 인원 또는 출석 데이터가 없습니다.' });",
+        "      const response = { ok: true };",
+        "      if (peopleList.length > 0) {",
+        "        const peopleSs = getOrCreateSpreadsheet_(PEOPLE_FILE_NAME);",
+        "        const peopleSheet = getOrInitSheet_(peopleSs, PEOPLE_SHEET_NAME, PEOPLE_HEADERS, [110, 130, 130, 95, 160, 150]);",
+        "        peopleList.forEach(function (person) { upsertPersonRow_(peopleSheet, person); });",
+        "        response.peopleFileName = PEOPLE_FILE_NAME;",
+        "        response.peopleFileId = peopleSs.getId();",
+        "        response.peopleFileUrl = peopleSs.getUrl();",
+        "        response.syncedPeopleCount = peopleList.length;",
+        "      }",
+        "      if (records.length > 0) {",
+        "        const byDate = {};",
+        "        records.forEach(function (rec) {",
+        "          const dateKey = String(rec.date || Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd'));",
+        "          if (!byDate[dateKey]) byDate[dateKey] = [];",
+        "          byDate[dateKey].push(rec);",
+        "        });",
+        "        const results = [];",
+        "        Object.keys(byDate).forEach(function (dateKey) {",
+        "          const fileName = dateKey.replace(/-/g, '') + '_출석부';",
+        "          const ss = getOrCreateSpreadsheet_(fileName);",
+        "          const sheet = getOrInitSheet_(ss, ATTENDANCE_SHEET_NAME, ATTENDANCE_HEADERS, [110, 130, 130, 90, 110, 95, 90, 150]);",
+        "          byDate[dateKey].forEach(function (rec) { upsertAttendanceRow_(sheet, rec); });",
+        "          results.push({ date: dateKey, fileName: fileName, fileId: ss.getId(), fileUrl: ss.getUrl(), count: byDate[dateKey].length });",
+        "        });",
+        "        const last = results[results.length - 1];",
+        "        response.fileName = last.fileName;",
+        "        response.fileId = last.fileId;",
+        "        response.fileUrl = last.fileUrl;",
+        "        response.results = results;",
+        "      }",
+        "      return jsonResponse(response);",
         "    } finally { lock.releaseLock(); }",
         "  } catch (err) {",
         "    return jsonResponse({ ok: false, error: err && err.message ? err.message : String(err) });",
         "  }",
         "}",
         "",
-        "function getOrCreateDailySpreadsheet_(fileName) {",
+        "function getOrCreateSpreadsheet_(fileName) {",
         "  const folder = DriveApp.getFolderById(FOLDER_ID);",
         "  const files = folder.getFilesByName(fileName);",
         "  while (files.hasNext()) {",
@@ -1572,16 +1596,39 @@
         "  return ss;",
         "}",
         "",
-        "function getOrInitSheet_(ss) {",
-        "  let sheet = ss.getSheetByName(SHEET_NAME);",
-        "  if (!sheet) { sheet = ss.getSheets()[0]; sheet.setName(SHEET_NAME); }",
+        "function getOrInitSheet_(ss, sheetName, headers, widths) {",
+        "  let sheet = ss.getSheetByName(sheetName);",
+        "  if (!sheet) { sheet = ss.getSheets()[0]; sheet.setName(sheetName); }",
         "  if (sheet.getLastRow() === 0) {",
-        "    sheet.appendRow(HEADERS);",
-        "    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold').setBackground('#0f172a').setFontColor('#ffffff').setHorizontalAlignment('center');",
+        "    sheet.appendRow(headers);",
+        "    sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0f172a').setFontColor('#ffffff').setHorizontalAlignment('center');",
         "    sheet.setFrozenRows(1);",
-        "    [110, 130, 130, 90, 110, 95, 90, 150].forEach(function (w, i) { sheet.setColumnWidth(i + 1, w); });",
+        "    widths.forEach(function (w, i) { sheet.setColumnWidth(i + 1, w); });",
         "  }",
         "  return sheet;",
+        "}",
+        "",
+        "function upsertPersonRow_(sheet, person) {",
+        "  const id = String(person.id || person.personId || '');",
+        "  const name = String(person.name || '');",
+        "  const department = String(person.department || '');",
+        "  const carNumber = String(person.carNumber || '');",
+        "  const sampleCount = person.sampleCount !== null && person.sampleCount !== undefined ? String(person.sampleCount) : '0';",
+        "  const createdAt = formatDateTimeKst_(person.createdAt);",
+        "  const deleted = Boolean(person.deleted);",
+        "  const lastRow = sheet.getLastRow();",
+        "  let matchedRow = -1;",
+        "  if (lastRow >= 2) {",
+        "    const values = sheet.getRange(2, 1, lastRow - 1, PEOPLE_HEADERS.length).getValues();",
+        "    for (let i = 0; i < values.length; i++) {",
+        "      if (id && String(values[i][5] || '') === id) { matchedRow = i + 2; break; }",
+        "      if (!id && String(values[i][0] || '') === name && String(values[i][1] || '') === department && String(values[i][2] || '') === carNumber) { matchedRow = i + 2; break; }",
+        "    }",
+        "  }",
+        "  if (deleted) { if (matchedRow !== -1) sheet.deleteRow(matchedRow); return; }",
+        "  const rowValues = [name, department, carNumber, sampleCount, createdAt, id];",
+        "  if (matchedRow !== -1) sheet.getRange(matchedRow, 1, 1, rowValues.length).setValues([rowValues]);",
+        "  else sheet.appendRow(rowValues);",
         "}",
         "",
         "function upsertAttendanceRow_(sheet, rec) {",
@@ -1596,7 +1643,7 @@
         "  const lastRow = sheet.getLastRow();",
         "  let matchedRow = -1;",
         "  if (lastRow >= 2) {",
-        "    const values = sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();",
+        "    const values = sheet.getRange(2, 1, lastRow - 1, ATTENDANCE_HEADERS.length).getValues();",
         "    for (let i = 0; i < values.length; i++) {",
         "      if (personId && String(values[i][7] || '') === personId) { matchedRow = i + 2; break; }",
         "      if (!personId && String(values[i][0] || '') === name && String(values[i][1] || '') === department && String(values[i][2] || '') === carNumber) { matchedRow = i + 2; break; }",
@@ -1606,6 +1653,14 @@
         "  const rowValues = [name, department, carNumber, status, time, method, confidence, personId];",
         "  if (matchedRow !== -1) sheet.getRange(matchedRow, 1, 1, rowValues.length).setValues([rowValues]);",
         "  else sheet.appendRow(rowValues);",
+        "}",
+        "",
+        "function formatDateTimeKst_(isoStr) {",
+        "  try {",
+        "    const d = isoStr ? new Date(isoStr) : new Date();",
+        "    if (isNaN(d.getTime())) return String(isoStr || '');",
+        "    return Utilities.formatDate(d, 'Asia/Seoul', 'yyyy-MM-dd HH:mm:ss');",
+        "  } catch (_) { return String(isoStr || ''); }",
         "}",
         "",
         "function jsonResponse(obj) {",
@@ -1641,6 +1696,7 @@
 
         // Google Drive sync state
         driveQueue: [],
+        drivePeopleQueue: [],
         driveSyncState: 'idle', // 'idle' | 'syncing' | 'synced' | 'error'
         driveStatusMessage: '',
       };
@@ -1909,11 +1965,19 @@
         } catch (e) {
           state.driveQueue = [];
         }
+
+        try {
+          const rawPeopleQueue = localStorage.getItem(STORAGE_KEYS.DRIVE_PEOPLE_QUEUE);
+          if (rawPeopleQueue) state.drivePeopleQueue = JSON.parse(rawPeopleQueue);
+        } catch (e) {
+          state.drivePeopleQueue = [];
+        }
       }
 
       function saveDriveQueue() {
         try {
           localStorage.setItem(STORAGE_KEYS.DRIVE_QUEUE, JSON.stringify(state.driveQueue));
+          localStorage.setItem(STORAGE_KEYS.DRIVE_PEOPLE_QUEUE, JSON.stringify(state.drivePeopleQueue));
         } catch (_) {}
       }
 
@@ -2436,6 +2500,33 @@
       // ============================================================
       // 10-B. GOOGLE DRIVE REAL-TIME AUTO-SYNC
       // ============================================================
+      function buildDrivePersonPayload(person, deleted = false) {
+        return {
+          id: person.id,
+          name: person.name,
+          department: getPersonDepartment(person),
+          carNumber: getPersonCarNumber(person),
+          sampleCount: Array.isArray(person.descriptors) ? person.descriptors.length : 0,
+          createdAt: person.createdAt || new Date().toISOString(),
+          deleted: !!deleted,
+        };
+      }
+
+      function enqueueDrivePerson(item) {
+        const idx = state.drivePeopleQueue.findIndex((q) => q.id === item.id);
+        if (idx >= 0) state.drivePeopleQueue[idx] = item;
+        else state.drivePeopleQueue.push(item);
+        saveDriveQueue();
+      }
+
+      async function queueAndSyncPersonToDrive(person, deleted = false) {
+        const url = (state.settings.driveScriptUrl || '').trim();
+        if (!state.settings.driveSyncEnabled || !url) return;
+
+        enqueueDrivePerson(buildDrivePersonPayload(person, deleted));
+        await flushDriveQueue(false);
+      }
+
       function buildDriveRecordPayload(dateKey, person, rec) {
         const statusKr = { present: '출석', late: '지각', absent: '결석' };
         return {
@@ -2476,21 +2567,27 @@
           if (verbose) showToast('먼저 Google Apps Script 웹 앱 URL을 입력해주세요.');
           return false;
         }
-        if (state.driveQueue.length === 0) {
+        const totalPending = state.driveQueue.length + state.drivePeopleQueue.length;
+        if (totalPending === 0) {
           if (verbose) showToast('동기화할 대기 항목이 없습니다.');
           return true;
         }
 
-        const batch = [...state.driveQueue];
+        const recordsBatch = [...state.driveQueue];
+        const peopleBatch = [...state.drivePeopleQueue];
         state.driveSyncState = 'syncing';
-        state.driveStatusMessage = `☁️ 드라이브 업데이트 중 (${batch.length}건)...`;
+        state.driveStatusMessage = `☁️ 드라이브 업데이트 중 (${totalPending}건)...`;
         renderDriveStatusUI();
 
         try {
           const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'sync', records: batch }),
+            body: JSON.stringify({
+              action: 'sync',
+              people: peopleBatch,
+              records: recordsBatch,
+            }),
           });
           const text = await res.text();
           let data = null;
@@ -2500,10 +2597,14 @@
             throw new Error((data && data.error) || `HTTP ${res.status}`);
           }
 
-          // Remove synced batch items (preserving any newer items added mid-flight)
-          const syncedKeys = new Set(batch.map((b) => `${b.date}::${b.personId}::${b.status}::${b.time}`));
+          // Remove synced items (preserving any newer items added mid-flight)
+          const syncedRecKeys = new Set(recordsBatch.map((b) => `${b.date}::${b.personId}::${b.status}::${b.time}`));
           state.driveQueue = state.driveQueue.filter(
-            (q) => !syncedKeys.has(`${q.date}::${q.personId}::${q.status}::${q.time}`)
+            (q) => !syncedRecKeys.has(`${q.date}::${q.personId}::${q.status}::${q.time}`)
+          );
+          const syncedPeopleKeys = new Set(peopleBatch.map((p) => `${p.id}::${p.sampleCount}::${p.deleted}`));
+          state.drivePeopleQueue = state.drivePeopleQueue.filter(
+            (q) => !syncedPeopleKeys.has(`${q.id}::${q.sampleCount}::${q.deleted}`)
           );
           saveDriveQueue();
 
@@ -2514,16 +2615,21 @@
           }
 
           state.driveSyncState = 'synced';
-          const fileName = (data && data.fileName) || `${getTodayKey().replace(/-/g, '')}_출석부`;
-          state.driveStatusMessage = `☁️ ${fileName} 업데이트 완료 (${formatTimeNow().slice(0, 5)})`;
+          const syncedTarget = (data && data.fileName)
+            ? data.fileName
+            : (data && data.peopleFileName)
+            ? data.peopleFileName
+            : '드라이브 시트';
+          state.driveStatusMessage = `☁️ ${syncedTarget} 업데이트 완료 (${formatTimeNow().slice(0, 5)})`;
           renderDriveStatusUI();
 
-          if (verbose) showToast(`${fileName} 드라이브 업데이트 완료!`);
+          if (verbose) showToast(`${syncedTarget} 드라이브 업데이트 완료!`);
           return true;
         } catch (err) {
           console.warn('Google Drive sync failed (queued for retry):', err);
+          const remain = state.driveQueue.length + state.drivePeopleQueue.length;
           state.driveSyncState = 'error';
-          state.driveStatusMessage = `⚠️ 드라이브 전송 대기 ${state.driveQueue.length}건 (재시도 가능)`;
+          state.driveStatusMessage = `⚠️ 드라이브 전송 대기 ${remain}건 (재시도 가능)`;
           renderDriveStatusUI();
           if (verbose) showToast(`드라이브 동기화 실패: ${err.message}`, 3800);
           return false;
@@ -2541,14 +2647,16 @@
         const todayMap = state.records[today] || {};
         let count = 0;
         state.people.forEach((p) => {
+          enqueueDrivePerson(buildDrivePersonPayload(p, false));
+          count++;
           const rec = todayMap[p.id];
           if (rec && rec.status !== 'absent') {
             enqueueDriveRecord(buildDriveRecordPayload(today, p, rec));
             count++;
           }
         });
-        if (count === 0 && state.driveQueue.length === 0) {
-          showToast('오늘 출석한 인원이 아직 없습니다.');
+        if (count === 0 && state.driveQueue.length === 0 && state.drivePeopleQueue.length === 0) {
+          showToast('등록된 인원이나 오늘 출석 기록이 아직 없습니다.');
           return;
         }
         await flushDriveQueue(true);
@@ -2580,7 +2688,7 @@
           state.driveStatusMessage = `☁️ 연결됨: ${data.folderName || '안면인식출석부'}`;
           renderDriveStatusUI();
           showToast(`✅ 구글 드라이브 연결 성공! (${data.folderName || '안면인식출석부'})`, 3200);
-          if (state.driveQueue.length > 0) {
+          if (state.driveQueue.length > 0 || state.drivePeopleQueue.length > 0) {
             await flushDriveQueue(false);
           }
         } catch (err) {
@@ -2597,7 +2705,7 @@
       function renderDriveStatusUI() {
         const url = (state.settings.driveScriptUrl || '').trim();
         const enabled = !!state.settings.driveSyncEnabled;
-        const pending = state.driveQueue.length;
+        const pending = state.driveQueue.length + state.drivePeopleQueue.length;
 
         els.scanDriveBar.classList.remove('synced', 'syncing', 'warn');
 
@@ -2783,12 +2891,13 @@
             if (!person.avatar && bestAvatar) person.avatar = bestAvatar;
             savePeople();
             showToast(`${person.name}님의 얼굴 샘플 3개가 추가되었습니다.`);
+            queueAndSyncPersonToDrive(person, false);
           }
         } else {
           const name = els.inputPersonName.value.trim();
           const department = els.inputPersonDepartment.value.trim();
           const carNumber = els.inputPersonCarNumber.value.trim();
-          state.people.push({
+          const newPerson = {
             id: generateId(),
             name,
             department,
@@ -2796,12 +2905,14 @@
             avatar: bestAvatar,
             descriptors,
             createdAt: new Date().toISOString(),
-          });
+          };
+          state.people.push(newPerson);
           savePeople();
           els.inputPersonName.value = '';
           els.inputPersonDepartment.value = '';
           els.inputPersonCarNumber.value = '';
           showToast(`${name}님이 출석부에 등록되었습니다!`);
+          queueAndSyncPersonToDrive(newPerson, false);
         }
 
         state.regCapturing = false;
@@ -2857,7 +2968,7 @@
           const avatar = off.toDataURL('image/jpeg', 0.78);
 
           const rounded = Array.from(det.descriptor, (v) => Math.round(v * 100000) / 100000);
-          state.people.push({
+          const newPerson = {
             id: generateId(),
             name,
             department: els.inputPersonDepartment.value.trim(),
@@ -2865,13 +2976,15 @@
             avatar,
             descriptors: [rounded],
             createdAt: new Date().toISOString(),
-          });
+          };
+          state.people.push(newPerson);
           savePeople();
           els.inputPersonName.value = '';
           els.inputPersonDepartment.value = '';
           els.inputPersonCarNumber.value = '';
           renderAllViews();
           showToast(`${name}님이 사진으로 등록되었습니다!`);
+          queueAndSyncPersonToDrive(newPerson, false);
         } catch (err) {
           console.error(err);
           showToast('사진 분석 중 오류가 발생했습니다.');
@@ -3222,7 +3335,7 @@
           if (!url || !state.settings.driveSyncEnabled) {
             switchTab('settings');
             setTimeout(() => els.setDriveScriptUrl.focus(), 150);
-          } else if (state.driveQueue.length > 0 || state.driveSyncState === 'error') {
+          } else if (state.driveQueue.length > 0 || state.drivePeopleQueue.length > 0 || state.driveSyncState === 'error') {
             flushDriveQueue(true);
           } else {
             const target = state.settings.lastSyncedSheetUrl || DRIVE_FOLDER_URL;
@@ -3288,6 +3401,7 @@
               savePeople();
               renderAllViews();
               showToast(`${person.name}님이 삭제되었습니다.`);
+              queueAndSyncPersonToDrive(person, true);
             }
           }
         });
@@ -3328,7 +3442,7 @@
         });
 
         window.addEventListener('online', () => {
-          if (state.settings.driveSyncEnabled && state.settings.driveScriptUrl && state.driveQueue.length > 0) {
+          if (state.settings.driveSyncEnabled && state.settings.driveScriptUrl && (state.driveQueue.length > 0 || state.drivePeopleQueue.length > 0)) {
             flushDriveQueue(false);
           }
         });
